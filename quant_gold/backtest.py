@@ -53,7 +53,8 @@ def run_backtest(cfg, m5, spread=0.35, slippage=0.08, swap_per_day_usd=0.0, equi
         if blocked or broker.positions: continue
         sig, _reason = strategy.evaluate(cfg, candles, spread, now_utc=now, weights=weights)
         if not sig: continue
-        size = risk.position_size(broker.equity, cfg.risk_per_trade_pct, sig.sl_distance)
+        size = risk.position_size(broker.equity, cfg.risk_per_trade_pct, sig.sl_distance,
+                                  min_size=cfg.min_entry_size, max_size=cfg.max_entry_size)
         if size <= 0: continue
         broker.open(sig, size, price)
     # swap cost approximation

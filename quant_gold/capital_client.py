@@ -115,9 +115,13 @@ class CapitalClient:
         return {"status": status, "tradeable": tradeable, "min_size": min_size, "bid": bid, "offer": offer,
                 "spread": round(offer - bid, 4) if bid and offer else None, "raw_rules": rules}
 
-    def candles(self, epic, timeframe, max_n=200):
+    def candles(self, epic, timeframe, max_n=200, to_ts=None):
         res = RESOLUTIONS[timeframe]
-        data = self._request("GET", f"/api/v1/prices/{epic}?resolution={res}&max={max_n}")[0]
+        path = f"/api/v1/prices/{epic}?resolution={res}&max={max_n}"
+        if to_ts:
+            from datetime import datetime, timezone
+            path += "&to=" + datetime.fromtimestamp(to_ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        data = self._request("GET", path)[0]
         out = []
         for p in data.get("prices", []):
             def mid(field):
@@ -135,6 +139,22 @@ class CapitalClient:
             out.append(Candle(epoch, mid("openPrice"), mid("highPrice"), mid("lowPrice"), mid("closePrice"),
                               float(p.get("lastTradedVolume", 0) or 0)))
         return out
+
+    def candles_history(self, epic, timeframe, total=10000, chunk=1000):
+        """Page backwards with the `to` parameter until `total` candles or data ends."""
+        out, to_ts = [], None
+        while len(out) < total:
+            batch = [c for c in self.candles(epic, timeframe, max_n=chunk, to_ts=to_ts) if c.close > 0]
+            if not batch: break
+            out = batch + out
+            oldest = min(c.ts for c in batch)
+            if to_ts is not None and oldest >= to_ts: break
+            to_ts = oldest - 1
+            if len(batch) < chunk // 2: break
+        seen, dedup = set(), []
+        for c in sorted(out, key=lambda x: x.ts):
+            if c.ts not in seen: seen.add(c.ts); dedup.append(c)
+        return dedup[-total:]
 
     def open_position(self, epic, direction, size, sl, tp):
         body = {"epic": epic, "direction": direction, "size": size,

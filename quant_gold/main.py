@@ -275,8 +275,7 @@ def main(argv=None):
         from .backtest import run_backtest
         from .capital_client import CapitalClient
         client = CapitalClient(cfg.env); client.login()
-        m5 = client.candles(cfg.epic, "M5", max_n=1000)
-        m5 = [c for c in m5 if c.close > 0]
+        m5 = client.candles_history(cfg.epic, "M5", total=12000)
         print(f"fetched {len(m5)} real M5 candles, last close {m5[-1].close if m5 else '-'}")
         with open("gold_m5_real.csv", "w") as fh:
             fh.write("ts,open,high,low,close\n")
