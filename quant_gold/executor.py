@@ -3,7 +3,7 @@ SL/TP are ALWAYS server-side on the Capital position, so protection survives
 VPS/process death. RAM pending dies with the process: watchdog restarts and
 reconciles against Capital positions/orders; idempotency keys prevent duplicates."""
 from __future__ import annotations
-import hashlib, os, time
+import hashlib, os, threading, time
 from . import risk
 from .indicators import atr
 from .models import Position, Signal
@@ -13,6 +13,7 @@ class Executor:
         self.cfg, self.storage, self.client, self.paper = cfg, storage, client, paper
         self.notify = notify
         self.ram_pending: dict[str, dict] = {}   # idempotency_key -> armed trigger (RAM)
+        self._lock = threading.RLock()
         self.paused = False
         self.kill = None
         self._leader_lock()
@@ -61,6 +62,10 @@ class Executor:
         return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
     def arm(self, sig: Signal, size: float, ttl_seconds=1800):
+        with self._lock:
+            return self._arm_locked(sig, size, ttl_seconds)
+
+    def _arm_locked(self, sig, size, ttl_seconds=1800):
         key = self.idempotency_key(sig)
         if key in self.ram_pending: return key, "already armed (idempotent)"
         entry = {"key": key, "signal": sig, "size": size, "expires": time.time() + ttl_seconds}
@@ -71,6 +76,10 @@ class Executor:
         return key, "armed"
 
     def check_triggers(self, bid, offer):
+        with self._lock:
+            return self._check_locked(bid, offer)
+
+    def _check_locked(self, bid, offer):
         """Called on every quote tick from RAM. Fires market order with server SL/TP."""
         fired = []
         for key, e in list(self.ram_pending.items()):

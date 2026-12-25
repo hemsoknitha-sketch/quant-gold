@@ -38,7 +38,7 @@ class Config:
     sessions_utc: list = field(default_factory=lambda: [[7, 11], [12, 21]])
     news_blackout_utc: list = field(default_factory=list)  # [["2026-01-01T13:30","2026-01-01T14:00"]]
     db_path: str = "quant_gold.db"
-    poll_seconds: float = 2.0
+    poll_seconds: float = 1.0
     report_levels_path: str = "report_levels.json"  # manually entered, staleness-guarded
     report_max_age_hours: float = 24.0
     crowded_pct: float = 75.0

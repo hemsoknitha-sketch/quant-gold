@@ -84,6 +84,17 @@ def run_live_like(cfg, mode):
     bot.send(f"🚀 quant-gold {mode} started, equity={equity:.2f}, RSS~{rss_mb()}MB")
     last_ping = 0.0
     candle_cache = {}
+    sentiment_cache = [0.0, None]
+    # WebSocket tick thread: RAM pending triggers fire on the tick itself,
+    # not on the 1-2s REST loop. Falls back to REST polling inside stream_quotes.
+    import threading as _th
+    _stop = _th.Event()
+    def _on_quote(bid, offer):
+        try: ex.check_triggers(bid, offer)
+        except Exception as e: print(f"[ws] trigger error: {e}")
+    _th.Thread(target=client.stream_quotes, args=(cfg.epic, _on_quote, _stop),
+               daemon=True, name="ws-quotes").start()
+    print("[ws] quote stream thread started")
     def dispatch(chat_id, username, cmd):
         from .health import health_text
         user = users.touch(chat_id, username)
@@ -188,6 +199,11 @@ def run_live_like(cfg, mode):
                 reply = "⚠️ Error handling command (logged)."
             if reply:
                 bot.send_to(chat_id, reply)
+    def _sentiment():
+        if time.time() - sentiment_cache[0] > 300:
+            sentiment_cache[0] = time.time()
+            sentiment_cache[1] = client.client_sentiment(cfg.epic)
+        return sentiment_cache[1]
     try:
         while True:
             if time.time() - last_ping > 240:  # session ~10min inactivity expiry
@@ -214,7 +230,7 @@ def run_live_like(cfg, mode):
             if not blocked and not ex.paused and len(positions_raw) < cfg.max_positions:
                 sig, reason = strategy.evaluate(cfg, candles, info["spread"] or 99,
                                                 weights=weights, report_levels=report_levels,
-                                                client_long_pct=client.client_sentiment(cfg.epic))
+                                                client_long_pct=_sentiment())
                 if sig:
                     equity, _ = client.equity()
                     size = risk.position_size(equity, cfg.risk_per_trade_pct,
