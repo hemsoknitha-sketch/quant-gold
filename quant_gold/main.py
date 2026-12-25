@@ -259,6 +259,7 @@ def main(argv=None):
                     default="paper")
     ap.add_argument("--csv", help="M5 CSV for backtest (ts,open,high,low,close)")
     ap.add_argument("--days", type=int, default=1)
+    ap.add_argument("--tf", default="M5", choices=["M5", "M15", "H1"])
     args = ap.parse_args(argv)
     cfg = Config.load()
     if args.mode == "paper": return run_paper(cfg)
@@ -275,9 +276,9 @@ def main(argv=None):
         from .backtest import run_backtest
         from .capital_client import CapitalClient
         client = CapitalClient(cfg.env); client.login()
-        m5 = client.candles_history(cfg.epic, "M5", total=12000)
-        print(f"fetched {len(m5)} real M5 candles, last close {m5[-1].close if m5 else '-'}")
-        with open("gold_m5_real.csv", "w") as fh:
+        m5 = client.candles_history(cfg.epic, args.tf, total=12000)
+        print(f"fetched {len(m5)} real {args.tf} candles, last close {m5[-1].close if m5 else '-'}")
+        with open(f"gold_{args.tf.lower()}_real.csv", "w") as fh:
             fh.write("ts,open,high,low,close\n")
             for c in m5: fh.write(f"{c.ts},{c.open},{c.high},{c.low},{c.close}\n")
         cfg.sessions_utc = [[0, 24]]
