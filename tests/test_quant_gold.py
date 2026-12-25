@@ -130,6 +130,34 @@ if __name__ == "__main__":
 
 
 class TestHealth(unittest.TestCase):
+    def test_hybrid_working_order_lifecycle(self):
+        from quant_gold.models import Signal
+        cfg = Config(executor_role="executor"); store = Storage(":memory:")
+        class FakeClient:
+            def __init__(self): self.placed = []; self.cancelled = []
+            def create_working_order(self, epic, direction, size, level, sl=None, tp=None):
+                self.placed.append((direction, size, level, sl, tp))
+                return {"dealReference": "ref1"}
+            def confirm(self, ref): return {"dealId": "wo123"}
+            def delete_working_order(self, deal_id): self.cancelled.append(deal_id)
+            def positions(self): return []
+        fc = FakeClient(); notes = []
+        ex = Executor(cfg, store, client=fc, notify=notes.append)
+        sig = Signal("BUY", 3600.0, 3590.0, 3620.0, 0.9, ["test"])
+        ex.arm(sig, 0.5)
+        ex.check_triggers(3607.9, 3608.1)
+        self.assertEqual(fc.placed, [])
+        ex.check_triggers(3603.9, 3604.1)
+        self.assertEqual(len(fc.placed), 1)
+        ex.check_triggers(3619.9, 3620.1)
+        self.assertEqual(fc.cancelled, ["wo123"])
+        self.assertEqual(len(ex.ram_pending), 1)
+        ex.check_triggers(3603.9, 3604.1)
+        self.assertEqual(len(fc.placed), 2)
+        fired = ex.check_triggers(3599.9, 3600.0)
+        self.assertEqual(len(fired), 1)
+        self.assertEqual(len(ex.ram_pending), 0)
+
     def test_health_live_sections_and_isolated_failure(self):
         class FakeClient:
             def validate_gold(self, epic):

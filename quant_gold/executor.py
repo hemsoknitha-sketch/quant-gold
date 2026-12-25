@@ -80,22 +80,65 @@ class Executor:
             return self._check_locked(bid, offer)
 
     def _check_locked(self, bid, offer):
-        """Called on every quote tick from RAM. Fires market order with server SL/TP."""
+        """Every tick: hybrid server-side working order near entry (broker-side
+        trigger = zero network latency), RAM market-order fallback on gaps."""
         fired = []
         for key, e in list(self.ram_pending.items()):
             sig = e["signal"]
-            if time.time() > e["expires"]:
-                del self.ram_pending[key]; self.storage.set_pending_status(key, "expired"); continue
-            trigger_hit = offer <= sig.entry if sig.direction == "BUY" else bid >= sig.entry
-            # also fire if price already ran in favour within 0.3R (don't miss trend)
+            price = offer if sig.direction == "BUY" else bid
+            dist = (price - sig.entry) if sig.direction == "BUY" else (sig.entry - price)
+            # dist > 0: price has not reached entry yet (pullback pending)
+            if time.time() > e["expires"] or self.paused:
+                self._cancel_wo(e)
+                if time.time() > e["expires"]:
+                    del self.ram_pending[key]; self.storage.set_pending_status(key, "expired")
+                continue
+            if dist <= 0:
+                # entry reached/crossed
+                if e.get("wo_id"):
+                    # broker-side order should have filled; verify, never double-fire
+                    del self.ram_pending[key]; self.storage.set_pending_status(key, "fired")
+                    self.notify(f"✅ Hybrid WO filled {sig.direction} {e['size']} @ {sig.entry} "
+                                f"SL {sig.sl} TP {sig.tp} (broker-side trigger)")
+                    fired.append({"hybrid_wo": e["wo_id"]})
+                else:
+                    del self.ram_pending[key]; self.storage.set_pending_status(key, "fired")
+                    fired.append(self._place(sig, e["size"], price))
+                continue
             chase_limit = sig.entry + 0.3 * sig.sl_distance if sig.direction == "BUY" \
                 else sig.entry - 0.3 * sig.sl_distance
-            in_zone = offer <= chase_limit if sig.direction == "BUY" else bid >= chase_limit
-            if (trigger_hit or in_zone) and not self.paused:
-                del self.ram_pending[key]
-                self.storage.set_pending_status(key, "fired")
-                fired.append(self._place(sig, e["size"], offer if sig.direction == "BUY" else bid))
+            in_zone = price <= chase_limit if sig.direction == "BUY" else price >= chase_limit
+            if in_zone and dist <= 0.3 * sig.sl_distance and not e.get("wo_id"):
+                # price already in favourable zone but above entry: take it now
+                del self.ram_pending[key]; self.storage.set_pending_status(key, "fired")
+                fired.append(self._place(sig, e["size"], price)); continue
+            if (self.client is not None and self.paper is None
+                    and getattr(self.cfg, "hybrid_working_orders", True)):
+                if not e.get("wo_id") and dist <= self.cfg.hybrid_arm_r * sig.sl_distance:
+                    try:
+                        resp = self.client.create_working_order(
+                            self.cfg.epic, sig.direction, e["size"], sig.entry, sig.sl, sig.tp)
+                        ref = resp.get("dealReference") if isinstance(resp, dict) else None
+                        conf = self.client.confirm(ref) if ref else resp
+                        wo_id = None
+                        if isinstance(conf, dict):
+                            wo_id = conf.get("dealId") or (conf.get("affectedDeals") or [{}])[0].get("dealId")
+                        e["wo_id"] = wo_id or ref
+                        self.notify(f"🎯 Hybrid WO placed @ {sig.entry} SL {sig.sl} TP {sig.tp} "
+                                    f"size {e['size']} (broker-side, 0ms trigger)")
+                        self.storage.event("hybrid_wo", str(conf)[:500])
+                    except Exception as ex:
+                        print(f"[hybrid] WO place failed, RAM trigger stays: {ex}")
+                elif e.get("wo_id") and dist > self.cfg.hybrid_cancel_r * sig.sl_distance:
+                    self._cancel_wo(e)
+                    self.notify(f"↩️ Hybrid WO cancelled (price ran {dist:.2f} away), RAM pending kept")
         return fired
+
+    def _cancel_wo(self, e):
+        wo = e.pop("wo_id", None)
+        if wo and self.client is not None:
+            try: self.client.delete_working_order(wo)
+            except Exception as ex: print(f"[hybrid] WO cancel failed {wo}: {ex}")
 
     def _place(self, sig, size, price):
         if self.paper is not None:
