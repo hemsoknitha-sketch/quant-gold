@@ -18,14 +18,14 @@ class TelegramBot:
     def send(self, text):
         if not self.enabled or not self.allowed: return
         try: self._api("sendMessage", {"chat_id": self.allowed, "text": text[:4000]})
-        except Exception: pass
+        except Exception as e: print(f"[telegram] send failed: {e}")
     def poll_commands(self):
         """Returns list of authorized command strings."""
         if not self.enabled: return []
         try:
             resp = self._api("getUpdates", {"offset": self.offset, "timeout": 0})
-        except Exception:
-            return []
+        except Exception as e:
+            print(f"[telegram] getUpdates failed: {e}"); return []
         cmds = []
         for upd in resp.get("result", []):
             self.offset = upd["update_id"] + 1

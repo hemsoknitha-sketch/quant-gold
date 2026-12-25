@@ -77,19 +77,26 @@ def run_live_like(cfg, mode):
         bot.send(f"⚠️ {rl_reason}")
     bot.send(f"🚀 quant-gold {mode} started, equity={equity:.2f}, RSS~{rss_mb()}MB")
     last_ping = 0.0
+    def poll_and_handle():
+        for cmd in bot.poll_commands():
+            print(f"[telegram] command: {cmd}")
+            reply = handle_command(cmd, ex,
+                lambda **kw: reports.report_text(storage) if kw.get("report")
+                else f"mode={mode} paused={ex.paused} pending={len(ex.ram_pending)}",
+                lambda: _close_all(client))
+            print(f"[telegram] reply: {reply[:120]}")
+            bot.send(reply)
     try:
         while True:
             if time.time() - last_ping > 240:  # session ~10min inactivity expiry
                 client.ping(); last_ping = time.time()
-            for cmd in bot.poll_commands():
-                bot.send(handle_command(cmd, ex,
-                    lambda **kw: reports.report_text(storage) if kw.get("report")
-                    else f"mode={mode} paused={ex.paused} pending={len(ex.ram_pending)}",
-                    lambda: _close_all(client)))
+            poll_and_handle()
             info = client.validate_gold(cfg.epic)
-            if not info["tradeable"]:  # weekend/holiday: idle, keep Telegram/ping alive
-                print(f"[capital] {cfg.epic} {info['status']} - idle 60s")
-                time.sleep(60); continue
+            if not info["tradeable"]:  # weekend/holiday: idle, but Telegram stays responsive (2s)
+                print(f"[capital] {cfg.epic} {info['status']} - idle, telegram polling 2s")
+                for _ in range(30):
+                    time.sleep(2); poll_and_handle()
+                continue
             candles = {tf: client.candles(cfg.epic, tf) for tf in ("D1", "H4", "H1", "M15", "M5")}
             bid, offer = info["bid"], info["offer"]
             if bid and offer:
