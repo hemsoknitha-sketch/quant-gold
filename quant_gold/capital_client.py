@@ -2,7 +2,8 @@
 Verified 2026-12-25 from official capital-com-sv/capital-api-postman collection.
 Rate limits ~10 req/s, order POST 1/0.1s: we pace and back off on 429 (no evasion)."""
 from __future__ import annotations
-import json, os, threading, time, urllib.request, urllib.error
+import http.client, json, os, threading, time, urllib.request, urllib.error
+from urllib.parse import urlparse
 from .models import Candle
 
 BASES = {"demo": "https://demo-api-capital.backend-capital.com",
@@ -22,6 +23,7 @@ class CapitalClient:
         self.password = os.environ.get("CAPITAL_API_PASSWORD", "")
         self.cst = ""; self.security_token = ""
         self._lock = threading.Lock(); self._last_call = 0.0; self._last_order = 0.0
+        self._conn = None; self._host = urlparse(self.base).hostname
 
     def _pace(self, order=False):
         with self._lock:
@@ -33,24 +35,34 @@ class CapitalClient:
             if order: self._last_order = time.time()
 
     def _request(self, method, path, body=None, order=False, retry_auth=True):
+        """Persistent HTTPS connection (keep-alive): avoids TLS handshake per call,
+        the single biggest latency win from a distant VPS."""
         self._pace(order)
-        url = self.base + path
-        headers = {"Content-Type": "application/json", "X-CAP-API-KEY": self.api_key}
+        headers = {"Content-Type": "application/json", "X-CAP-API-KEY": self.api_key,
+                   "Connection": "keep-alive"}
         if self.cst: headers["CST"] = self.cst
         if self.security_token: headers["X-SECURITY-TOKEN"] = self.security_token
-        req = urllib.request.Request(url, method=method, headers=headers,
-            data=json.dumps(body).encode() if body is not None else None)
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read().decode() or "{}")
-                return data, resp.headers
-        except urllib.error.HTTPError as e:
-            text = e.read().decode(errors="ignore")
-            if e.code == 429:
-                raise RateLimitStop(f"429 rate limit on {path}: {text[:200]}") from e
-            if e.code == 401 and retry_auth and "session" not in path:
-                self.login(); return self._request(method, path, body, order, retry_auth=False)
-            raise CapitalError(f"{method} {path} -> {e.code}: {text[:300]}") from e
+        payload = json.dumps(body).encode() if body is not None else None
+        with self._lock:
+            for attempt in (1, 2):
+                try:
+                    if self._conn is None:
+                        self._conn = http.client.HTTPSConnection(self._host, 443, timeout=15)
+                    self._conn.request(method, path, body=payload, headers=headers)
+                    resp = self._conn.getresponse()
+                    text = resp.read().decode(errors="ignore")
+                    status, resp_headers = resp.status, resp.headers
+                    break
+                except (http.client.HTTPException, OSError):
+                    self._conn = None
+                    if attempt == 2: raise
+        if status == 429:
+            raise RateLimitStop(f"429 rate limit on {path}: {text[:200]}")
+        if status == 401 and retry_auth and "session" not in path:
+            self.login(); return self._request(method, path, body, order, retry_auth=False)
+        if status >= 400:
+            raise CapitalError(f"{method} {path} -> {status}: {text[:300]}")
+        return json.loads(text or "{}"), resp_headers
 
     def login(self):
         data, headers = self._request("POST", "/api/v1/session",

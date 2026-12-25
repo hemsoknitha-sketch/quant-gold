@@ -135,6 +135,7 @@ class TestHealth(unittest.TestCase):
             def validate_gold(self, epic):
                 return {"status": "CLOSED", "bid": 3636.62, "offer": 3637.12,
                         "spread": 0.50, "min_size": 0.01}
+            def ping(self): return {}
             def equity(self): return 795.04, {}
             def positions(self): return []
             def working_orders(self): return []
@@ -145,6 +146,7 @@ class TestHealth(unittest.TestCase):
         self.assertIn("/health (live)", text)
         self.assertIn("equity $795.04", text)
         self.assertIn("GOLD CLOSED", text)
+        self.assertIn("Ping Capital API", text)
         class BrokenClient(FakeClient):
             def validate_gold(self, epic): raise RuntimeError("api down")
         text2 = health_text(Config(), "demo", FakeEx(), BrokenClient())

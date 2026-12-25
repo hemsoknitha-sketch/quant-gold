@@ -83,6 +83,7 @@ def run_live_like(cfg, mode):
         bot.send(f"⚠️ {rl_reason}")
     bot.send(f"🚀 quant-gold {mode} started, equity={equity:.2f}, RSS~{rss_mb()}MB")
     last_ping = 0.0
+    candle_cache = {}
     def dispatch(chat_id, username, cmd):
         from .health import health_text
         user = users.touch(chat_id, username)
@@ -198,7 +199,13 @@ def run_live_like(cfg, mode):
                 for _ in range(30):
                     time.sleep(2); poll_and_handle()
                 continue
-            candles = {tf: client.candles(cfg.epic, tf) for tf in ("D1", "H4", "H1", "M15", "M5")}
+            # HTF candle cache: D1/H4/H1/M15 change slowly; refetching all 5 TFs
+            # every loop wastes API latency. Only M5 is fetched every cycle.
+            now_ts = time.time()
+            for tf, ttl in (("D1", 3600), ("H4", 900), ("H1", 300), ("M15", 120), ("M5", 0)):
+                if tf not in candle_cache or now_ts - candle_cache[tf][0] > ttl:
+                    candle_cache[tf] = (now_ts, client.candles(cfg.epic, tf))
+            candles = {tf: candle_cache[tf][1] for tf in ("D1", "H4", "H1", "M15", "M5")}
             bid, offer = info["bid"], info["offer"]
             if bid and offer:
                 ex.check_triggers(bid, offer)

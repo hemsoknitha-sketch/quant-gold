@@ -2,7 +2,7 @@
 Every section is isolated: a failure in one never crashes the bot or hides others.
 All values are read live at command time (no cached/fabricated numbers)."""
 from __future__ import annotations
-import os, platform, socket, subprocess, time
+import os, platform, socket, statistics, subprocess, time
 from datetime import datetime, timezone, timedelta
 
 STARTED = time.time()
@@ -52,6 +52,18 @@ def _git_sha():
 def _version():
     with open("VERSION", encoding="utf-8") as fh:
         return fh.read().strip()
+
+def _tcp_ping_ms(host, port=443, timeout=3):
+    t0 = time.perf_counter()
+    with socket.create_connection((host, port), timeout=timeout):
+        pass
+    return (time.perf_counter() - t0) * 1000
+
+def _timed_ms(fn, samples=3):
+    vals = []
+    for _ in range(samples):
+        t0 = time.perf_counter(); fn(); vals.append((time.perf_counter() - t0) * 1000)
+    return statistics.median(vals), min(vals), max(vals)
 
 def health_text(cfg, mode, executor, client, storage=None):
     lines = ["🩺 quant-gold /health (live)"]
@@ -104,6 +116,20 @@ def health_text(cfg, mode, executor, client, storage=None):
         ]
     result = _safe(capital, [])
     lines += result if isinstance(result, list) else [f"🏦 Capital {result}"]
+
+    def pings():
+        out = []
+        med, lo, hi = _timed_ms(client.ping)
+        out.append(f"📡 Ping Capital API: {med:.0f}ms (min {lo:.0f} / max {hi:.0f}, x3)")
+        host = "demo-api-capital.backend-capital.com" if cfg.env == "demo" else "api-capital.backend-capital.com"
+        out.append(f"📡 TCP {host}: {_tcp_ping_ms(host):.0f}ms")
+        out.append(f"📡 TCP api.telegram.org: {_tcp_ping_ms('api.telegram.org'):.0f}ms")
+        out.append(f"📡 TCP 1.1.1.1 (internet): {_tcp_ping_ms('1.1.1.1'):.0f}ms")
+        t0 = time.perf_counter(); socket.gethostbyname(host)
+        out.append(f"📡 DNS resolve: {(time.perf_counter() - t0) * 1000:.0f}ms")
+        return out
+    result = _safe(pings, [])
+    lines += result if isinstance(result, list) else [f"📡 Ping {result}"]
 
     if storage is not None:
         def db():
