@@ -1,0 +1,14 @@
+{
+  "risk_per_trade_pct": 0.5,
+  "daily_loss_pct": 2.0,
+  "max_total_risk_pct": 1.5,
+  "max_positions": 3,
+  "min_score": 0.62,
+  "max_spread": 0.60,
+  "min_rr": 1.5,
+  "sessions_utc": [[7, 11], [12, 21]],
+  "news_blackout_utc": [],
+  "fundamental_blackout_dates": [],
+  "crowded_pct": 75,
+  "report_max_age_hours": 24
+}

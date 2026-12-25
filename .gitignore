@@ -1,0 +1,9 @@
+.env
+*.db
+*.db-journal
+*.log
+__pycache__/
+.venv/
+quant_gold_executor.lock
+config.json
+report_levels.json

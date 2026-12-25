@@ -1,0 +1,149 @@
+"""Executor: RAM pending triggers (fast) + SQLite persistence (restart-safe).
+SL/TP are ALWAYS server-side on the Capital position, so protection survives
+VPS/process death. RAM pending dies with the process: watchdog restarts and
+reconciles against Capital positions/orders; idempotency keys prevent duplicates."""
+from __future__ import annotations
+import hashlib, os, time
+from . import risk
+from .indicators import atr
+from .models import Position, Signal
+
+class Executor:
+    def __init__(self, cfg, storage, client=None, paper=None, notify=lambda m: None):
+        self.cfg, self.storage, self.client, self.paper = cfg, storage, client, paper
+        self.notify = notify
+        self.ram_pending: dict[str, dict] = {}   # idempotency_key -> armed trigger (RAM)
+        self.paused = False
+        self.kill = None
+        self._leader_lock()
+
+    @staticmethod
+    def _pid_alive(pid):
+        if pid <= 0: return False
+        if os.name == "nt":  # Windows: os.kill(pid, 0) is invalid (WinError 87)
+            import ctypes
+            k32 = ctypes.windll.kernel32
+            handle = k32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+            if not handle: return False
+            try:
+                code = ctypes.c_ulong(0)
+                if not k32.GetExitCodeProcess(handle, ctypes.byref(code)): return False
+                return code.value == 259  # STILL_ACTIVE
+            finally:
+                k32.CloseHandle(handle)
+        try:
+            os.kill(pid, 0); return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+
+    def _leader_lock(self):
+        """Only ONE executor. Lock file + EXECUTOR_ROLE gate."""
+        if self.cfg.executor_role != "executor" and self.paper is None:
+            raise RuntimeError("Not executor role: refusing order capability (Local = monitor)")
+        lock = "quant_gold_executor.lock"
+        if os.path.exists(lock):
+            try:
+                with open(lock) as fh:
+                    pid = int(fh.read().strip())
+                if pid != os.getpid() and self._pid_alive(pid):
+                    raise RuntimeError(f"Another executor running (pid {pid}); refusing duplicate")
+            except ValueError:
+                pass  # stale/corrupt lock file: take over
+        with open(lock, "w") as fh:
+            fh.write(str(os.getpid()))
+
+    @staticmethod
+    def idempotency_key(sig: Signal, bucket_seconds=900):
+        bucket = int(time.time() // bucket_seconds)
+        raw = f"{sig.direction}|{sig.entry}|{sig.sl}|{bucket}"
+        return hashlib.sha256(raw.encode()).hexdigest()[:24]
+
+    def arm(self, sig: Signal, size: float, ttl_seconds=1800):
+        key = self.idempotency_key(sig)
+        if key in self.ram_pending: return key, "already armed (idempotent)"
+        entry = {"key": key, "signal": sig, "size": size, "expires": time.time() + ttl_seconds}
+        self.ram_pending[key] = entry                      # RAM = fastest trigger check
+        self.storage.save_pending(key, sig, size, entry["expires"])  # persisted for restart
+        self.notify(f"🎯 Armed {sig.direction} @ {sig.entry} SL {sig.sl} TP {sig.tp} "
+                    f"size {size} score {sig.score:.2f} [{','.join(sig.reasons)}]")
+        return key, "armed"
+
+    def check_triggers(self, bid, offer):
+        """Called on every quote tick from RAM. Fires market order with server SL/TP."""
+        fired = []
+        for key, e in list(self.ram_pending.items()):
+            sig = e["signal"]
+            if time.time() > e["expires"]:
+                del self.ram_pending[key]; self.storage.set_pending_status(key, "expired"); continue
+            trigger_hit = offer <= sig.entry if sig.direction == "BUY" else bid >= sig.entry
+            # also fire if price already ran in favour within 0.3R (don't miss trend)
+            chase_limit = sig.entry + 0.3 * sig.sl_distance if sig.direction == "BUY" \
+                else sig.entry - 0.3 * sig.sl_distance
+            in_zone = offer <= chase_limit if sig.direction == "BUY" else bid >= chase_limit
+            if (trigger_hit or in_zone) and not self.paused:
+                del self.ram_pending[key]
+                self.storage.set_pending_status(key, "fired")
+                fired.append(self._place(sig, e["size"], offer if sig.direction == "BUY" else bid))
+        return fired
+
+    def _place(self, sig, size, price):
+        if self.paper is not None:
+            p = self.paper.open(sig, size, price)
+            self.notify(f"✅ PAPER filled {p.deal_id} {sig.direction} {size} @ {p.entry} SL {p.sl} TP {p.tp}")
+            return p
+        # never duplicate: check existing positions first
+        existing = self.client.positions()
+        for raw in existing:
+            pos = raw.get("position", raw)
+            if pos.get("epic") == self.cfg.epic and pos.get("direction") == sig.direction \
+               and abs(float(pos.get("level", 0)) - sig.entry) < 0.5:
+                self.notify("⚠️ Duplicate prevented: matching position already open")
+                return None
+        confirm = self.client.open_position(self.cfg.epic, sig.direction, size, sig.sl, sig.tp)
+        self.notify(f"✅ Filled {sig.direction} {size} SL {sig.sl} TP {sig.tp} confirm={confirm}")
+        self.storage.event("fill", str(confirm)[:500])
+        return confirm
+
+    def manage_positions(self, positions: list[Position], price, m5_candles):
+        """Partial TP1 at 1R, breakeven, ATR trailing, time-stop. Returns actions."""
+        actions = []; a = atr(m5_candles)
+        for p in positions:
+            r = p.r_multiple(price); age_min = (time.time() - p.opened_ts) / 60 if p.opened_ts else 0
+            if age_min > self.cfg.time_stop_minutes and r < 0.3:
+                actions.append(("close", p.deal_id, "time-stop")); continue
+            new_sl = risk.trailing_sl(p.direction, price, p.sl, a, self.cfg.trail_atr_mult, p.entry, r)
+            if p.sl is not None and abs(new_sl - p.sl) > max(0.05, 0.1 * a) and ((new_sl > p.sl) if p.direction == "BUY" else (new_sl < p.sl)):
+                actions.append(("move_sl", p.deal_id, round(new_sl, 2)))
+                if self.paper is not None: p.sl = round(new_sl, 2)
+                elif self.client: self.client.update_position(p.deal_id, sl=round(new_sl, 2))
+                self.notify(f"🛡️ Trailing SL {p.deal_id} -> {new_sl:.2f} (R={r:.2f})")
+            if r >= self.cfg.partial_tp_r and not getattr(p, "_partial_done", False):
+                p._partial_done = True
+                # Capital partial close support varies: defensively move SL to BE+
+                # and log; if broker rejects partial, full position rides trailing SL.
+                actions.append(("partial_tp1", p.deal_id, self.cfg.partial_fraction))
+                self.notify(f"💰 TP1 zone {p.deal_id} R={r:.2f}: partial {self.cfg.partial_fraction} / BE lock")
+        return actions
+
+    def reconcile(self):
+        """After restart: re-arm persisted pending ONLY if no matching live position."""
+        restored = 0
+        live = []
+        if self.client:
+            live = [r.get("position", r) for r in self.client.positions()]
+        for row in self.storage.armed_pending():
+            if row["expires_ts"] < time.time():
+                self.storage.set_pending_status(row["idempotency_key"], "expired"); continue
+            dup = any(p.get("epic") == self.cfg.epic and p.get("direction") == row["direction"]
+                      for p in live)
+            if dup:
+                self.storage.set_pending_status(row["idempotency_key"], "superseded_by_position"); continue
+            sig = Signal(row["direction"], row["trigger_price"], row["sl"], row["tp"], row["score"])
+            self.ram_pending[row["idempotency_key"]] = {
+                "key": row["idempotency_key"], "signal": sig, "size": row["size"],
+                "expires": row["expires_ts"]}
+            restored += 1
+        self.storage.event("reconcile", f"restored={restored} live={len(live)}")
+        return restored

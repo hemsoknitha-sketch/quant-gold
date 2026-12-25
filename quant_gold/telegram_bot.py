@@ -1,0 +1,51 @@
+"""Telegram BOT control (optional; disabled without token).
+Only TELEGRAM_ALLOWED_CHAT_ID may command. Token lives in .env only, never git."""
+from __future__ import annotations
+import json, os, urllib.request, urllib.parse
+
+class TelegramBot:
+    def __init__(self):
+        self.token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+        self.allowed = os.environ.get("TELEGRAM_ALLOWED_CHAT_ID", "")
+        self.offset = 0
+    @property
+    def enabled(self): return bool(self.token)
+    def _api(self, method, params):
+        url = f"https://api.telegram.org/bot{self.token}/{method}"
+        data = urllib.parse.urlencode(params).encode()
+        with urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=20) as r:
+            return json.loads(r.read().decode())
+    def send(self, text):
+        if not self.enabled or not self.allowed: return
+        try: self._api("sendMessage", {"chat_id": self.allowed, "text": text[:4000]})
+        except Exception: pass
+    def poll_commands(self):
+        """Returns list of authorized command strings."""
+        if not self.enabled: return []
+        try:
+            resp = self._api("getUpdates", {"offset": self.offset, "timeout": 0})
+        except Exception:
+            return []
+        cmds = []
+        for upd in resp.get("result", []):
+            self.offset = upd["update_id"] + 1
+            msg = upd.get("message", {})
+            chat_id = str(msg.get("chat", {}).get("id", ""))
+            text = (msg.get("text") or "").strip()
+            if chat_id != str(self.allowed):
+                continue  # unauthorized: silently ignore, never leak state
+            if text.startswith("/"): cmds.append(text)
+        return cmds
+
+def handle_command(cmd, executor, status_fn, close_all_fn):
+    parts = cmd.split(); name = parts[0].lower()
+    if name == "/status": return status_fn()
+    if name == "/positions": return status_fn(positions_only=True)
+    if name == "/report": return status_fn(report=True)
+    if name == "/mode": return status_fn(mode_only=True)
+    if name == "/pause": executor.paused = True; return "⏸️ Paused: no new entries (open SL/TP still server-side)"
+    if name == "/resume": executor.paused = False; return "▶️ Resumed"
+    if name == "/closeall":
+        if len(parts) > 1 and parts[1] == "CONFIRM": return close_all_fn()
+        return "⚠️ Send /closeall CONFIRM to close everything"
+    return "Commands: /status /positions /report /pause /resume /closeall CONFIRM /mode"

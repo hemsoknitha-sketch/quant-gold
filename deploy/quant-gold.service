@@ -1,0 +1,17 @@
+[Unit]
+Description=quant-gold Capital.com gold scalping (demo-first)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__APP_DIR__
+ExecStart=__APP_DIR__/.venv/bin/python -m quant_gold.main --mode demo
+Restart=always
+RestartSec=10
+MemoryMax=400M
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+{
+  "date": "2026-10-26",
+  "note": "EXAMPLE ONLY - stale case study from Capital Daily Market Report 26 Oct 2026. Bot REJECTS this for trading (age > 24h). Replace date+levels daily from fresh report if you use confluence.",
+  "overview_daily": "Bear Average",
+  "overview_weekly": "Cautious Consolidation",
+  "starting_point": 3995.27,
+  "daily": {"r1": 4039.83, "r1_sl": 4062.11, "r2": 4084.39, "r2_sl": 4106.67, "s1": 3950.71, "s1_sl": 3928.43, "s2": 3906.15, "s2_sl": 3883.87},
+  "weekly": {"r1": 4124.50, "r1_sl": 4189.12, "r2": 4253.74, "r2_sl": 4318.35, "s1": 3866.04, "s1_sl": 3801.42, "s2": 3736.80, "s2_sl": 3672.19},
+  "sentiment": {"client_long_pct": 83, "institutional_long_pct": 86}
+}
