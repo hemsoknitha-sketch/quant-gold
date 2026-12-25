@@ -1,0 +1,9 @@
+[Unit]
+Description=quant-gold daily encrypted DB backup to Hugging Face
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/quant-gold
+ExecStart=/opt/quant-gold/.venv/bin/python -m quant_gold.main --mode backup
+User=hemsoknitha

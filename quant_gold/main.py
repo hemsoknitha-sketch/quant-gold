@@ -262,7 +262,7 @@ def _close_all(client):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="quant-gold")
-    ap.add_argument("--mode", choices=["paper", "demo", "live", "backtest", "fetch-backtest", "sweep", "research", "report", "check"],
+    ap.add_argument("--mode", choices=["paper", "demo", "live", "backtest", "fetch-backtest", "sweep", "research", "backup", "report", "check"],
                     default="paper")
     ap.add_argument("--csv", help="M5 CSV for backtest (ts,open,high,low,close)")
     ap.add_argument("--days", type=int, default=1)
@@ -275,6 +275,20 @@ def main(argv=None):
                           "can_trade_demo": cfg.assert_can_trade("demo"),
                           "can_trade_live": cfg.assert_can_trade("live"),
                           "rss_mb": rss_mb()}, indent=2)); return 0
+    if args.mode == "backup":
+        from .backup import backup_now
+        from .telegram_bot import TelegramBot
+        try:
+            msg = backup_now(cfg.db_path)
+        except Exception as e:
+            msg = f"❌ Auto backup failed: {e}"
+        print(msg)
+        try:
+            bot = TelegramBot()
+            if bot.enabled: bot.send(msg)
+        except Exception as e:
+            print(f"telegram notify failed: {e}")
+        return 0 if msg.startswith("✅") else 1
     if args.mode == "report":
         print(reports.report_text(Storage(cfg.db_path), days=args.days)); return 0
     if args.mode == "fetch-backtest":

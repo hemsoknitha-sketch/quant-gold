@@ -1,0 +1,9 @@
+[Unit]
+Description=Run quant-gold backup daily 02:00 UTC (09:00 Cambodia)
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
