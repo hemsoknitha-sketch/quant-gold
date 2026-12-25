@@ -27,13 +27,21 @@ class KillSwitch:
     def __init__(self, daily_loss_pct, equity_start):
         self.limit = equity_start * daily_loss_pct / 100.0
         self.realized_today = 0.0; self.consecutive_losses = 0; self.cooldown_until = 0.0
+        self._day = None
+    def _roll_day(self, ts):
+        from datetime import datetime, timezone
+        day = datetime.fromtimestamp(ts, timezone.utc).date()
+        if self._day != day:
+            self._day = day; self.realized_today = 0.0  # daily limit resets each UTC day
     def record(self, pnl, ts, cooldown_after=3, cooldown_minutes=60):
+        self._roll_day(ts)
         self.realized_today += pnl
         self.consecutive_losses = self.consecutive_losses + 1 if pnl < 0 else 0
         if self.consecutive_losses >= cooldown_after:
             self.cooldown_until = ts + cooldown_minutes * 60
             self.consecutive_losses = 0
     def blocked(self, ts):
+        self._roll_day(ts)
         if self.realized_today <= -self.limit: return True, "daily loss kill-switch"
         if ts < self.cooldown_until: return True, "loss cooldown"
         return False, ""

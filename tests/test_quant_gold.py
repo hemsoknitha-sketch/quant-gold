@@ -130,6 +130,14 @@ if __name__ == "__main__":
 
 
 class TestHealth(unittest.TestCase):
+    def test_killswitch_resets_daily(self):
+        from quant_gold.risk import KillSwitch
+        k = KillSwitch(2.0, 1000.0)  # $20 daily limit
+        t0 = 1766707200  # 2025-12-26 00:00 UTC approx
+        k.record(-25.0, t0)
+        self.assertTrue(k.blocked(t0 + 3600)[0])
+        self.assertFalse(k.blocked(t0 + 90000)[0])  # next UTC day: reset
+
     def test_hybrid_working_order_lifecycle(self):
         from quant_gold.models import Signal
         cfg = Config(executor_role="executor"); store = Storage(":memory:")
