@@ -86,8 +86,11 @@ def run_live_like(cfg, mode):
                     lambda **kw: reports.report_text(storage) if kw.get("report")
                     else f"mode={mode} paused={ex.paused} pending={len(ex.ram_pending)}",
                     lambda: _close_all(client)))
-            candles = {tf: client.candles(cfg.epic, tf) for tf in ("D1", "H4", "H1", "M15", "M5")}
             info = client.validate_gold(cfg.epic)
+            if not info["tradeable"]:  # weekend/holiday: idle, keep Telegram/ping alive
+                print(f"[capital] {cfg.epic} {info['status']} - idle 60s")
+                time.sleep(60); continue
+            candles = {tf: client.candles(cfg.epic, tf) for tf in ("D1", "H4", "H1", "M15", "M5")}
             bid, offer = info["bid"], info["offer"]
             if bid and offer:
                 ex.check_triggers(bid, offer)

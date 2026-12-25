@@ -97,11 +97,10 @@ class CapitalClient:
         m = self.market(epic)
         snap, rules = m.get("snapshot", {}), m.get("dealingRules", {})
         status = snap.get("marketStatus", "")
-        if status not in ("TRADEABLE", "OPEN", ""):
-            raise CapitalError(f"{epic} marketStatus={status}, not tradeable")
+        tradeable = status in ("TRADEABLE", "OPEN", "")
         min_size = float((rules.get("minDealSize") or {}).get("value", 0.01) or 0.01)
         bid = float(snap.get("bid", 0) or 0); offer = float(snap.get("offer", snap.get("ask", 0)) or 0)
-        return {"status": status, "min_size": min_size, "bid": bid, "offer": offer,
+        return {"status": status, "tradeable": tradeable, "min_size": min_size, "bid": bid, "offer": offer,
                 "spread": round(offer - bid, 4) if bid and offer else None, "raw_rules": rules}
 
     def candles(self, epic, timeframe, max_n=200):
