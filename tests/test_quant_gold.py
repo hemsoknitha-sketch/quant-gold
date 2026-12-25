@@ -3,6 +3,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from quant_gold.models import Candle, Position, Signal
 from quant_gold import smc, risk, strategy
 from quant_gold.config import Config
+from quant_gold.health import health_text
 from quant_gold.storage import Storage
 from quant_gold.paper import PaperBroker, synthetic_multi_tf
 from quant_gold.executor import Executor
@@ -126,3 +127,64 @@ class TestReportLevels(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestHealth(unittest.TestCase):
+    def test_health_live_sections_and_isolated_failure(self):
+        class FakeClient:
+            def validate_gold(self, epic):
+                return {"status": "CLOSED", "bid": 3636.62, "offer": 3637.12,
+                        "spread": 0.50, "min_size": 0.01}
+            def equity(self): return 795.04, {}
+            def positions(self): return []
+            def working_orders(self): return []
+            def client_sentiment(self, epic): return 70.7
+        class FakeEx:
+            paused = False; ram_pending = {}
+        text = health_text(Config(), "demo", FakeEx(), FakeClient())
+        self.assertIn("/health (live)", text)
+        self.assertIn("equity $795.04", text)
+        self.assertIn("GOLD CLOSED", text)
+        class BrokenClient(FakeClient):
+            def validate_gold(self, epic): raise RuntimeError("api down")
+        text2 = health_text(Config(), "demo", FakeEx(), BrokenClient())
+        self.assertIn("Capital ERROR: api down", text2)  # isolated, no crash
+
+class TestUsersLicense(unittest.TestCase):
+    def test_vip_lifecycle_and_security(self):
+        import tempfile, os
+        from quant_gold.users import Users
+        with tempfile.TemporaryDirectory() as d:
+            st = Storage(os.path.join(d, "t.db"))
+            users = Users(st, admin_chat_id="111")
+            users.touch("111", "admin"); users.touch("222", "buyer")
+            self.assertTrue(users.is_admin("111"))
+            self.assertFalse(users.is_vip("222"))
+            code = users.create_code("monthly")
+            plan, exp = users.redeem("222", code)
+            self.assertEqual(plan, "monthly"); self.assertTrue(users.is_vip("222"))
+            plan2, _ = users.redeem("333", code)  # one-time: reuse rejected
+            self.assertIsNone(plan2)
+            self.assertIn("222", users.vip_chat_ids())
+            users.revoke("222"); self.assertFalse(users.is_vip("222"))
+            users.grant("222", "lifetime"); self.assertTrue(users.is_vip("222"))
+            users.set_blocked("222", True); self.assertFalse(users.is_vip("222"))
+            # spam: 21st command in window is limited
+            users.touch("444", "spammer")
+            limited = [users.rate_limited("444") for _ in range(21)]
+            self.assertTrue(limited[-1])
+
+class TestBackupCrypto(unittest.TestCase):
+    def test_encrypt_decrypt_roundtrip(self):
+        import tempfile, os, shutil
+        if not shutil.which("openssl"):
+            self.skipTest("openssl missing")
+        from quant_gold.backup import encrypt, decrypt
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "x.db")
+            open(src, "wb").write(b"quant-gold-secret-db" * 100)
+            enc = encrypt(src, "test-passphrase-123")
+            self.assertNotIn(b"quant-gold-secret", open(enc, "rb").read())
+            out = os.path.join(d, "y.db")
+            decrypt(enc, out, "test-passphrase-123")
+            self.assertEqual(open(out, "rb").read(), open(src, "rb").read())

@@ -65,7 +65,13 @@ def run_live_like(cfg, mode):
     print(f"[capital] {cfg.epic} status={info['status']} min_size={info['min_size']} spread={info['spread']}")
     storage = Storage(cfg.db_path)
     bot = TelegramBot(); bot.reset_menu()
-    ex = Executor(cfg, storage, client=client, notify=lambda m: (print(m), bot.send(m)))
+    from .users import Users, PLANS, SUPPORT, fmt_expiry
+    users = Users(storage, bot.allowed)
+    def notify_all(m):
+        print(m)
+        for cid in users.vip_chat_ids():
+            bot.send_to(cid, m)
+    ex = Executor(cfg, storage, client=client, notify=notify_all)
     ex.reconcile()
     equity, _ = client.equity()
     ex.kill = risk.KillSwitch(cfg.daily_loss_pct, equity)
@@ -77,15 +83,110 @@ def run_live_like(cfg, mode):
         bot.send(f"⚠️ {rl_reason}")
     bot.send(f"🚀 quant-gold {mode} started, equity={equity:.2f}, RSS~{rss_mb()}MB")
     last_ping = 0.0
+    def dispatch(chat_id, username, cmd):
+        from .health import health_text
+        user = users.touch(chat_id, username)
+        if user["blocked"]:
+            return None  # banned: silent
+        if users.rate_limited(chat_id):
+            return "⛔ Too many commands. Slow down; repeated spam = ban."
+        parts = cmd.split(); name = parts[0].lower().split("@")[0]
+        admin, vip = users.is_admin(chat_id), users.is_vip(chat_id)
+        users.audit(chat_id, "cmd", name)
+        # ---- public / new users ----
+        if name in ("/start", "/help"):
+            role = "👑 Super Admin" if admin else ("💎 VIP " + str(user["plan"]) if vip else "🆓 Free")
+            return (f"🥇 Angkor Quant Gold\nRole: {role}\n"
+                    "/price - gold price\n/vip - become VIP\n/redeem CODE - activate license\n"
+                    "/signal - pending gold signal (VIP)\n/support - contact support\n/myid - your ID")
+        if name == "/myid":
+            return f"Your chat ID: {chat_id}\nRole: {user['role']} Plan: {user['plan']} Expires: {fmt_expiry(user['expires_ts'])}"
+        if name == "/vip":
+            return ("💎 VIP License\n• Monthly 30 days\n• Yearly 365 days\n• Lifetime ♾️\n"
+                    f"VIP gets Pending Gold Signal in Memory alerts + /signal /positions /report.\n"
+                    f"Contact Support to become VIP: {SUPPORT}\nThen activate: /redeem YOUR-CODE")
+        if name == "/support":
+            return f"🆘 Support: {SUPPORT}\nSend your chat ID ({chat_id}) + plan (Monthly/Yearly/Lifetime)."
+        if name == "/redeem":
+            if len(parts) < 2: return "Usage: /redeem QG-XX-XXXXXXXXXXXX"
+            plan, result = users.redeem(chat_id, parts[1])
+            return f"💎 VIP activated: {plan} until {fmt_expiry(result)}" if plan else result
+        if name == "/price":
+            info = client.validate_gold(cfg.epic)
+            return f"🥇 GOLD {info['status']} bid {info['bid']} offer {info['offer']} spread ${info['spread']:.2f}"
+        # ---- VIP ----
+        if name in ("/signal", "/positions", "/report", "/status", "/mode"):
+            if not vip:
+                return f"🔒 VIP only. Become VIP: /vip or contact {SUPPORT}"
+            if name == "/signal":
+                if not ex.ram_pending: return "🎯 No pending signal in memory right now. VIP alert fires instantly when one arms."
+                lines = ["🎯 Pending Gold Signal (RAM memory):"]
+                for e in ex.ram_pending.values():
+                    sg = e["signal"]
+                    lines.append(f"{sg.direction} entry {sg.entry} SL {sg.sl} TP {sg.tp} score {sg.score:.2f}")
+                return "\n".join(lines)
+            if name == "/report": return reports.report_text(storage)
+            if name == "/positions":
+                pos = client.positions()
+                return f"📌 Open positions: {len(pos)} | Pending signals: {len(ex.ram_pending)}"
+            return f"mode={mode} paused={ex.paused} pending={len(ex.ram_pending)}"
+        # ---- Super Admin ----
+        if name in ("/health", "/users", "/stats", "/gencode", "/grant", "/revoke",
+                    "/block", "/unblock", "/broadcast", "/backup", "/pause", "/resume", "/closeall"):
+            if not admin:
+                users.audit(chat_id, "admin_denied", name)
+                return "⛔ Super Admin only."
+            if name == "/health": return health_text(cfg, mode, ex, client, storage)
+            if name == "/stats":
+                st = users.stats()
+                return "📊 " + " | ".join(f"{k}={v}" for k, v in st.items())
+            if name == "/users":
+                lines = ["👥 Users:"]
+                for u in users.list_users():
+                    lines.append(f"{u['chat_id']} @{u['username'] or '-'} {u['role']} {u['plan'] or ''} "
+                                 f"exp {fmt_expiry(u['expires_ts'])}{' 🚫' if u['blocked'] else ''}")
+                return "\n".join(lines)
+            if name == "/gencode":
+                plan = parts[1].lower() if len(parts) > 1 else ""
+                if plan not in PLANS: return "Usage: /gencode monthly|yearly|lifetime"
+                return f"🎟️ {plan} code (one-time, send to buyer only):\n{users.create_code(plan)}"
+            if name == "/grant":
+                if len(parts) < 3 or parts[2].lower() not in PLANS:
+                    return "Usage: /grant CHAT_ID monthly|yearly|lifetime"
+                users.touch(parts[1]); exp = users.grant(parts[1], parts[2].lower())
+                bot.send_to(parts[1], f"💎 VIP activated: {parts[2].lower()} until {fmt_expiry(exp)}")
+                return f"✅ Granted {parts[2]} to {parts[1]} until {fmt_expiry(exp)}"
+            if name == "/revoke" and len(parts) > 1:
+                users.revoke(parts[1]); return f"✅ Revoked VIP: {parts[1]}"
+            if name == "/block" and len(parts) > 1:
+                users.set_blocked(parts[1], True); return f"🚫 Blocked: {parts[1]}"
+            if name == "/unblock" and len(parts) > 1:
+                users.set_blocked(parts[1], False); return f"✅ Unblocked: {parts[1]}"
+            if name == "/broadcast":
+                text = cmd.split(" ", 1)[1] if " " in cmd else ""
+                if not text: return "Usage: /broadcast message"
+                for cid in users.vip_chat_ids(): bot.send_to(cid, "📣 " + text)
+                return f"📣 Broadcast sent to {len(users.vip_chat_ids())} VIP/admin"
+            if name == "/backup":
+                from .backup import backup_now
+                try: return backup_now(cfg.db_path)
+                except Exception as e: return f"❌ Backup failed: {e}"
+            if name == "/pause": ex.paused = True; return "⏸️ Paused: no new entries"
+            if name == "/resume": ex.paused = False; return "▶️ Resumed"
+            if name == "/closeall":
+                if len(parts) > 1 and parts[1] == "CONFIRM": return f"Closed {_close_all(client)} positions"
+                return "⚠️ Send /closeall CONFIRM"
+        return "Unknown command. /help"
     def poll_and_handle():
-        for cmd in bot.poll_commands():
-            print(f"[telegram] command: {cmd}")
-            reply = handle_command(cmd, ex,
-                lambda **kw: reports.report_text(storage) if kw.get("report")
-                else f"mode={mode} paused={ex.paused} pending={len(ex.ram_pending)}",
-                lambda: _close_all(client))
-            print(f"[telegram] reply: {reply[:120]}")
-            bot.send(reply)
+        for chat_id, username, cmd in bot.poll_commands():
+            print(f"[telegram] {chat_id} @{username}: {cmd}")
+            try:
+                reply = dispatch(chat_id, username, cmd)
+            except Exception as e:
+                print(f"[telegram] dispatch error: {e}")
+                reply = "⚠️ Error handling command (logged)."
+            if reply:
+                bot.send_to(chat_id, reply)
     try:
         while True:
             if time.time() - last_ping > 240:  # session ~10min inactivity expiry

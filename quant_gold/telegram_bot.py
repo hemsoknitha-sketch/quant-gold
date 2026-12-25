@@ -23,6 +23,13 @@ class TelegramBot:
         """Clear stale cached commands/menu, register fresh command list."""
         if not self.enabled: return
         commands = [
+            {"command": "start", "description": "Start / help"},
+            {"command": "vip", "description": "Become VIP"},
+            {"command": "redeem", "description": "Redeem license code"},
+            {"command": "signal", "description": "Pending gold signal (VIP)"},
+            {"command": "price", "description": "Gold price now"},
+            {"command": "support", "description": "Contact support"},
+            {"command": "health", "description": "VPS + Capital live health (admin)"},
             {"command": "status", "description": "Bot status"},
             {"command": "positions", "description": "Open positions"},
             {"command": "report", "description": "Performance report"},
@@ -41,11 +48,13 @@ class TelegramBot:
         except Exception as e:
             print(f"[telegram] menu reset failed: {e}")
     def send(self, text):
-        if not self.enabled or not self.allowed: return
-        try: self._api("sendMessage", {"chat_id": self.allowed, "text": text[:4000]})
+        self.send_to(self.allowed, text)
+    def send_to(self, chat_id, text):
+        if not self.enabled or not chat_id: return
+        try: self._api("sendMessage", {"chat_id": chat_id, "text": text[:4000]})
         except Exception as e: print(f"[telegram] send failed: {e}")
     def poll_commands(self):
-        """Returns list of authorized command strings."""
+        """Returns [(chat_id, username, command)]; authorization enforced by caller roles."""
         if not self.enabled: return []
         try:
             resp = self._api("getUpdates", {"offset": self.offset, "timeout": 0})
@@ -57,13 +66,13 @@ class TelegramBot:
             msg = upd.get("message", {})
             chat_id = str(msg.get("chat", {}).get("id", ""))
             text = (msg.get("text") or "").strip()
-            if chat_id != str(self.allowed):
-                continue  # unauthorized: silently ignore, never leak state
-            if text.startswith("/"): cmds.append(text)
+            username = msg.get("from", {}).get("username", "")
+            if text.startswith("/"): cmds.append((chat_id, username, text))
         return cmds
 
 def handle_command(cmd, executor, status_fn, close_all_fn):
     parts = cmd.split(); name = parts[0].lower()
+    if name == "/health": return status_fn(health=True)
     if name == "/status": return status_fn()
     if name == "/positions": return status_fn(positions_only=True)
     if name == "/report": return status_fn(report=True)
@@ -73,4 +82,4 @@ def handle_command(cmd, executor, status_fn, close_all_fn):
     if name == "/closeall":
         if len(parts) > 1 and parts[1] == "CONFIRM": return close_all_fn()
         return "⚠️ Send /closeall CONFIRM to close everything"
-    return "Commands: /status /positions /report /pause /resume /closeall CONFIRM /mode"
+    return "Commands: /health /status /positions /report /pause /resume /closeall CONFIRM /mode"
