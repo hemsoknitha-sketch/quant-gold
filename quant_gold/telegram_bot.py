@@ -15,6 +15,26 @@ class TelegramBot:
         data = urllib.parse.urlencode(params).encode()
         with urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=20) as r:
             return json.loads(r.read().decode())
+    def reset_menu(self):
+        """Clear stale cached commands/menu, register fresh command list."""
+        if not self.enabled: return
+        commands = [
+            {"command": "status", "description": "Bot status"},
+            {"command": "positions", "description": "Open positions"},
+            {"command": "report", "description": "Performance report"},
+            {"command": "pause", "description": "Pause new entries"},
+            {"command": "resume", "description": "Resume entries"},
+            {"command": "closeall", "description": "Close all (needs CONFIRM)"},
+            {"command": "mode", "description": "Trading mode"},
+        ]
+        try:
+            self._api("deleteWebhook", {"drop_pending_updates": "true"})
+            self._api("deleteMyCommands", {})
+            self._api("setMyCommands", {"commands": json.dumps(commands)})
+            self._api("setChatMenuButton", {"menu_button": json.dumps({"type": "commands"})})
+            print("[telegram] menu/commands reset OK")
+        except Exception as e:
+            print(f"[telegram] menu reset failed: {e}")
     def send(self, text):
         if not self.enabled or not self.allowed: return
         try: self._api("sendMessage", {"chat_id": self.allowed, "text": text[:4000]})

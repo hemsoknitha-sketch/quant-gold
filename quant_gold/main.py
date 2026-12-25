@@ -64,7 +64,7 @@ def run_live_like(cfg, mode):
     info = client.validate_gold(cfg.epic)
     print(f"[capital] {cfg.epic} status={info['status']} min_size={info['min_size']} spread={info['spread']}")
     storage = Storage(cfg.db_path)
-    bot = TelegramBot()
+    bot = TelegramBot(); bot.reset_menu()
     ex = Executor(cfg, storage, client=client, notify=lambda m: (print(m), bot.send(m)))
     ex.reconcile()
     equity, _ = client.equity()
