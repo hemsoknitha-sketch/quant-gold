@@ -34,10 +34,10 @@ class CapitalClient:
             self._last_call = time.time()
             if order: self._last_order = time.time()
 
-    def _request(self, method, path, body=None, order=False, retry_auth=True):
+    def _request(self, method, path, body=None, order=False, retry_auth=True, pace=True):
         """Persistent HTTPS connection (keep-alive): avoids TLS handshake per call,
         the single biggest latency win from a distant VPS."""
-        self._pace(order)
+        if pace: self._pace(order)
         headers = {"Content-Type": "application/json", "X-CAP-API-KEY": self.api_key,
                    "Connection": "keep-alive"}
         if self.cst: headers["CST"] = self.cst
@@ -71,7 +71,7 @@ class CapitalClient:
         if not self.cst: raise CapitalError("login: no CST header returned")
         return data
 
-    def ping(self): return self._request("GET", "/api/v1/ping")[0]
+    def ping(self): return self._request("GET", "/api/v1/ping", pace=False)[0]  # raw latency, no artificial pacing
     def accounts(self): return self._request("GET", "/api/v1/accounts")[0]
     def equity(self):
         accs = self.accounts().get("accounts", [])
