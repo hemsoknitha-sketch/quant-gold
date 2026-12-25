@@ -255,7 +255,7 @@ def _close_all(client):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="quant-gold")
-    ap.add_argument("--mode", choices=["paper", "demo", "live", "backtest", "fetch-backtest", "sweep", "report", "check"],
+    ap.add_argument("--mode", choices=["paper", "demo", "live", "backtest", "fetch-backtest", "sweep", "research", "report", "check"],
                     default="paper")
     ap.add_argument("--csv", help="M5 CSV for backtest (ts,open,high,low,close)")
     ap.add_argument("--days", type=int, default=1)
@@ -311,6 +311,16 @@ def main(argv=None):
         for row in rows: print(row)
         print("WARNING: sweep on same data = overfit risk. Prefer broad stable region,")
         print("then confirm on NEW demo forward data before any live decision.")
+        return 0
+    if args.mode == "research":
+        from .backtest import load_csv
+        from .research import run_research
+        m5 = load_csv(args.csv or "gold_m5_real.csv")
+        for r in run_research(cfg, m5):
+            print(r["setup"], "| train", r["train"].get("trades"), "PF", r["train"].get("profit_factor"),
+                  r["train"].get("net_pnl"), "| test", r["test"].get("trades"),
+                  "PF", r["test"].get("profit_factor"), r["test"].get("net_pnl"))
+        print("Same costs/sizing/trailing. PF>1 both folds = candidate, still needs demo forward.")
         return 0
     if args.mode == "backtest":
         from .backtest import run_backtest, load_csv

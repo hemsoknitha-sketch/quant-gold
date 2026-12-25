@@ -68,7 +68,7 @@ def run_backtest(cfg, m5, spread=0.35, slippage=0.08, swap_per_day_usd=0.0, equi
         size = risk.position_size(broker.equity, cfg.risk_per_trade_pct, sig.sl_distance,
                                   min_size=cfg.min_entry_size, max_size=cfg.max_entry_size)
         if size <= 0: continue
-        pending = (sig, size, i + 36)  # limit retrace entry, 3h expiry
+        broker.open(sig, size, price)  # trigger-close entry (limit retrace tested worse)
     # swap cost approximation
     swap_cost = swap_per_day_usd * max(1, len(m5) // 288)
     from .reports import summarize

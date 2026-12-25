@@ -111,17 +111,7 @@ def evaluate(cfg, candles: dict, spread: float, now_utc=None, weights=None,
     if not features["session"]: return None, "outside session window"
     score = score_features(features, weights)
     if score < cfg.min_score: return None, f"score {score:.2f} < {cfg.min_score}"
-    # Limit entry at POI/FVG retrace, never market-chase the trigger candle close.
     entry = price
-    zone = None
-    for g in gaps:
-        if g["bottom"] - a5 <= price <= g["top"] + a5: zone = g; break
-    if zone is None and ob and ob["type"] == want: zone = ob
-    if zone is not None:
-        mid = (zone["bottom"] + zone["top"]) / 2
-        # only accept retrace entry on the favourable side of current price
-        if (direction == "BUY" and mid < price) or (direction == "SELL" and mid > price):
-            entry = mid
     sl = smc.sl_beyond_cluster(direction, entry, m5, cfg.sl_buffer_atr)
     sl_dist = abs(entry - sl)
     if sl_dist < 0.5 * a5:  # too tight = inside noise; widen to 0.5 ATR min
