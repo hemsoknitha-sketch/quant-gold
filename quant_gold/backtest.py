@@ -65,7 +65,8 @@ def run_backtest(cfg, m5, spread=0.35, slippage=0.08, swap_per_day_usd=0.0, equi
     swap_cost = swap_per_day_usd * max(1, len(m5) // 288)
     from .reports import summarize
     return {"train": summarize(results["train"]), "test": summarize(results["test"]),
-            "diagnostics": dict(sorted(reasons.items(), key=lambda kv: -kv[1])[:12]),
+            "diagnostics": dict(sorted(reasons.items(), key=lambda kv: -kv[1])[:20]),
+            "open_positions_end": len(broker.positions),
             "final_equity": round(broker.equity - swap_cost, 2),
             "assumptions": {"spread": spread, "slippage": slippage, "swap_total": swap_cost},
             "warning": "Modelled costs only; live spread/news gaps can be worse. No profit guarantee."}

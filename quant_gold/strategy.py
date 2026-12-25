@@ -26,7 +26,13 @@ def htf_direction(d1, h4, h1):
     biases = {"D1": tf_bias(d1), "H4": tf_bias(h4), "H1": tf_bias(h1)}
     bull = sum(1 for v in biases.values() if v == "bullish")
     bear = sum(1 for v in biases.values() if v == "bearish")
-    direction = "BUY" if bull >= 2 and bear == 0 else "SELL" if bear >= 2 and bull == 0 else None
+    # ICT top-down: D1+H4 set direction; H1 against = pullback (entry zone),
+    # not a veto. 2-of-3 with third neutral also counts. D1 vs H4 conflict = no trade.
+    if biases["D1"] == biases["H4"] == "bullish": direction = "BUY"
+    elif biases["D1"] == biases["H4"] == "bearish": direction = "SELL"
+    elif bull >= 2 and bear == 0: direction = "BUY"
+    elif bear >= 2 and bull == 0: direction = "SELL"
+    else: direction = None
     return direction, biases
 
 def in_session(now_utc: datetime, windows) -> bool:
