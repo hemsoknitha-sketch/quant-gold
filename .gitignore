@@ -7,3 +7,4 @@ __pycache__/
 quant_gold_executor.lock
 config.json
 report_levels.json
+*.zip
