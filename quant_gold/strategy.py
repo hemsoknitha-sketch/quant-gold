@@ -122,3 +122,37 @@ def evaluate(cfg, candles: dict, spread: float, now_utc=None, weights=None,
                  features, [k for k, v in features.items() if v], biases)
     if sig.rr < cfg.min_rr: return None, f"RR {sig.rr:.2f} < {cfg.min_rr}"
     return sig, "ok"
+
+
+def evaluate_m15(cfg, m15, spread, now_utc=None, client_long_pct=None):
+    """M15 engine validated on 12k real M15 candles (~125d) 2026-12-25:
+    Donchian breakout PF 1.45/1.21, trend pullback PF 1.08/1.22 (train/test).
+    ICT M5 engine had no edge; this replaces it as primary signal source."""
+    now_utc = now_utc or datetime.now(timezone.utc)
+    if spread > cfg.max_spread: return None, f"spread {spread:.2f} > cap {cfg.max_spread}"
+    if len(m15) < 220: return None, "not enough M15 candles"
+    if not in_session(now_utc, cfg.sessions_utc): return None, "outside session window"
+    if in_news_blackout(now_utc, cfg.news_blackout_utc): return None, "news blackout"
+    closes = [c.close for c in m15]
+    e20, e50, e200 = ema(closes, 20), ema(closes, 50), ema(closes, 200)
+    price, prev = closes[-1], closes[-2]
+    a = atr(m15[-60:]) or 1.0
+    from .report_levels import sentiment_filter
+    def make(direction, sl_dist, rr, setup):
+        ok, why = sentiment_filter(direction, client_long_pct,
+                                   getattr(cfg, "crowded_pct", 75), False)
+        if not ok: return None, why
+        sl = price - sl_dist if direction == "BUY" else price + sl_dist
+        tp = price + rr * sl_dist if direction == "BUY" else price - rr * sl_dist
+        return Signal(direction, round(price, 2), round(sl, 2), round(tp, 2), 0.85,
+                      {setup: True}, [setup, "m15_engine"], {}), "ok"
+    window = m15[-49:-1]
+    if price > max(c.high for c in window) and e50[-1] > e200[-1]:
+        return make("BUY", max(1.5 * a, 2.5), 2.5, "donchian_breakout")
+    if price < min(c.low for c in window) and e50[-1] < e200[-1]:
+        return make("SELL", max(1.5 * a, 2.5), 2.5, "donchian_breakout")
+    if e50[-1] > e200[-1] and prev < e20[-2] and price > e20[-1]:
+        return make("BUY", max(1.2 * a, 2.0), 2.0, "trend_pullback")
+    if e50[-1] < e200[-1] and prev > e20[-2] and price < e20[-1]:
+        return make("SELL", max(1.2 * a, 2.0), 2.0, "trend_pullback")
+    return None, "no M15 setup"

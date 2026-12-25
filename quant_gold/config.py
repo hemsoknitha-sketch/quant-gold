@@ -39,6 +39,7 @@ class Config:
     news_blackout_utc: list = field(default_factory=list)  # [["2026-01-01T13:30","2026-01-01T14:00"]]
     db_path: str = "quant_gold.db"
     poll_seconds: float = 1.0
+    engine: str = "m15"                  # m15 (validated) | ict (no edge on real data)
     hybrid_working_orders: bool = True   # place server-side LIMIT when price nears entry
     hybrid_arm_r: float = 0.5            # place WO when distance <= 0.5R from entry
     hybrid_cancel_r: float = 1.5         # cancel WO if price runs 1.5R away

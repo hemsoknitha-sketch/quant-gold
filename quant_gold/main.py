@@ -228,9 +228,16 @@ def run_live_like(cfg, mode):
             blocked, why = ex.kill.blocked(time.time())
             positions_raw = client.positions()
             if not blocked and not ex.paused and len(positions_raw) < cfg.max_positions:
-                sig, reason = strategy.evaluate(cfg, candles, info["spread"] or 99,
-                                                weights=weights, report_levels=report_levels,
-                                                client_long_pct=_sentiment())
+                if getattr(cfg, "engine", "m15") == "m15":
+                    if "M15FULL" not in candle_cache or time.time() - candle_cache["M15FULL"][0] > 60:
+                        candle_cache["M15FULL"] = (time.time(), client.candles(cfg.epic, "M15", max_n=300))
+                    m15_full = candle_cache["M15FULL"][1]
+                    sig, reason = strategy.evaluate_m15(cfg, m15_full, info["spread"] or 99,
+                                                        client_long_pct=_sentiment())
+                else:
+                    sig, reason = strategy.evaluate(cfg, candles, info["spread"] or 99,
+                                                    weights=weights, report_levels=report_levels,
+                                                    client_long_pct=_sentiment())
                 if sig:
                     equity, _ = client.equity()
                     size = risk.position_size(equity, cfg.risk_per_trade_pct,
