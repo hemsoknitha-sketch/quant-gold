@@ -255,7 +255,7 @@ def _close_all(client):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="quant-gold")
-    ap.add_argument("--mode", choices=["paper", "demo", "live", "backtest", "fetch-backtest", "report", "check"],
+    ap.add_argument("--mode", choices=["paper", "demo", "live", "backtest", "fetch-backtest", "sweep", "report", "check"],
                     default="paper")
     ap.add_argument("--csv", help="M5 CSV for backtest (ts,open,high,low,close)")
     ap.add_argument("--days", type=int, default=1)
@@ -285,6 +285,32 @@ def main(argv=None):
         result = run_backtest(cfg, m5, spread=0.50, slippage=0.10, equity=equity)
         print(json.dumps(result, indent=2, default=str))
         print("NOTE: real candles, modelled costs. Past != future; demo forward still required.")
+        return 0
+    if args.mode == "sweep":
+        # Parameter sweep on real CSV: find robust region, NOT a magic optimum.
+        # Ranked by min(train,test) profit factor; needs >=15 trades each fold.
+        from .backtest import run_backtest, load_csv
+        import copy
+        m5 = load_csv(args.csv or "gold_m5_real.csv")
+        rows = []
+        for min_score in (0.55, 0.62, 0.70, 0.78):
+            for tp_rr in (1.2, 1.5, 2.0, 2.5):
+                for max_spread in (0.60,):
+                    c = copy.deepcopy(cfg)
+                    c.min_score, c.tp_rr, c.max_spread = min_score, tp_rr, max_spread
+                    c.sessions_utc = [[0, 24]]
+                    r = run_backtest(c, m5, spread=0.50, slippage=0.10, equity=795.04)
+                    tr, te = r["train"], r["test"]
+                    if tr.get("trades", 0) >= 15 and te.get("trades", 0) >= 15:
+                        rows.append((min(tr["profit_factor"], te["profit_factor"]),
+                                     min_score, tp_rr, tr["trades"], te["trades"],
+                                     tr["profit_factor"], te["profit_factor"],
+                                     tr["net_pnl"], te["net_pnl"]))
+        rows.sort(reverse=True)
+        print("minPF score tp_rr train_n test_n trainPF testPF train$ test$")
+        for row in rows: print(row)
+        print("WARNING: sweep on same data = overfit risk. Prefer broad stable region,")
+        print("then confirm on NEW demo forward data before any live decision.")
         return 0
     if args.mode == "backtest":
         from .backtest import run_backtest, load_csv
