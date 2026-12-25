@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 def position_size(equity, risk_pct, sl_distance, min_size=0.01, size_step=0.01,
-                  contract_value_per_unit=1.0):
+                  contract_value_per_unit=1.0, max_size=None):
     """Gold on Capital.com: size in lots/units where P&L ~= size * price_move
     (verify against /markets/GOLD dealing rules at startup). Returns 0.0 = skip."""
     if equity <= 0 or sl_distance <= 0: return 0.0
@@ -17,6 +17,7 @@ def position_size(equity, risk_pct, sl_distance, min_size=0.01, size_step=0.01,
         if min_size * sl_distance * contract_value_per_unit > risk_amount:
             return 0.0
         return min_size
+    if max_size: stepped = min(stepped, max_size)
     return round(stepped, 8)
 
 def risk_amount_of(size, sl_distance, contract_value_per_unit=1.0):

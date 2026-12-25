@@ -1,14 +1,25 @@
 {
-  "risk_per_trade_pct": 0.5,
+  "risk_per_trade_pct": 1.0,
   "daily_loss_pct": 2.0,
-  "max_total_risk_pct": 1.5,
-  "max_positions": 3,
+  "max_total_risk_pct": 2.0,
+  "max_positions": 5,
   "min_score": 0.62,
-  "max_spread": 0.60,
+  "max_spread": 0.6,
   "min_rr": 1.5,
-  "sessions_utc": [[7, 11], [12, 21]],
+  "sessions_utc": [
+    [
+      7,
+      11
+    ],
+    [
+      12,
+      21
+    ]
+  ],
   "news_blackout_utc": [],
   "fundamental_blackout_dates": [],
   "crowded_pct": 75,
-  "report_max_age_hours": 24
+  "report_max_age_hours": 24,
+  "min_entry_size": 0.5,
+  "max_entry_size": 1.0
 }

@@ -15,10 +15,12 @@ class Config:
     env: str = "demo"                     # demo | live
     executor_role: str = "monitor"        # executor | monitor  (only VPS = executor)
     epic: str = "GOLD"
-    risk_per_trade_pct: float = 0.5       # % equity per trade
+    risk_per_trade_pct: float = 1.0       # % equity per trade
     daily_loss_pct: float = 2.0           # kill-switch
-    max_total_risk_pct: float = 1.5
-    max_positions: int = 3
+    max_total_risk_pct: float = 2.0
+    max_positions: int = 5
+    min_entry_size: float = 0.5          # oz per position floor (user rule 2026-12-25)
+    max_entry_size: float = 1.0          # oz cap per position; growth via pyramid adds
     min_score: float = 0.62
     max_spread: float = 0.60              # USD on gold; tune from demo data
     min_rr: float = 1.5

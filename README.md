@@ -39,7 +39,7 @@ size = risk_amount / SL_distance        risk_amount = equity × risk%
   SL ឆ្ងាយ 20$ → size 2.5    (ខាតអតិបរមា $50 ដដែល)
 បើ min size របស់ broker ធ្វើឱ្យ risk លើស cap → រំលង trade នោះ មិនបង្ខំចូល
 ```
-Default: risk/trade 0.5%, daily loss kill-switch 2%, total open risk cap 1.5%, max 3 positions។
+Default (user rule 2026-12-25): size floor 0.5 oz/position, cap 1.0 oz/position (growth via pyramid adds), risk/trade 1.0%, daily loss kill-switch 2%, total open risk cap 2.0%, max 5 positions។ បើ SL ធំជាង risk_amount/0.5 (equity $795 → SL > $15.90) Bot រំលង trade មិនបង្ខំចូលលើស risk។
 
 ## មេរៀនពី Daily Market Report 26 Oct 2026 (Capital.com, GOLD ទំព័រ 16)
 

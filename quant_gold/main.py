@@ -103,11 +103,12 @@ def run_live_like(cfg, mode):
                 if sig:
                     equity, _ = client.equity()
                     size = risk.position_size(equity, cfg.risk_per_trade_pct,
-                                              sig.sl_distance, min_size=info["min_size"])
+                                              sig.sl_distance, min_size=max(info["min_size"], cfg.min_entry_size),
+                                              max_size=cfg.max_entry_size)
                     if size > 0:
                         ex.arm(sig, size)
                     else:
-                        print("[risk] skipped: min size would exceed risk cap (SL too wide)")
+                        print(f"[risk] skipped: {cfg.min_entry_size}oz floor would exceed risk cap (SL {sig.sl_distance:.2f} too wide)")
             time.sleep(cfg.poll_seconds)
     except RateLimitStop as e:
         bot.send(f"⛔ Rate limit stop (no evasion): {e}"); print(e); return 3

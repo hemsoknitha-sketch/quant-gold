@@ -36,6 +36,10 @@ class TestRisk(unittest.TestCase):
     def test_min_size_exceeds_cap_skips(self):
         # risk cap $50, SL distance 10000, min size 0.01 risks $100 -> skip
         self.assertEqual(risk.position_size(10000, 0.5, 10000, min_size=0.01), 0.0)
+        # 0.5oz floor: equity 795, risk 1%=$7.95 -> SL<=15.90 enters, wider skips
+        self.assertEqual(risk.position_size(795, 1.0, 15, min_size=0.5, max_size=1.0), 0.53)
+        self.assertEqual(risk.position_size(795, 1.0, 20, min_size=0.5, max_size=1.0), 0.0)
+        self.assertEqual(risk.position_size(795, 1.0, 3, min_size=0.5, max_size=1.0), 1.0)
     def test_kill_switch(self):
         k = risk.KillSwitch(2.0, 10000)
         k.record(-250, ts=1000)
