@@ -30,6 +30,7 @@ def run_backtest(cfg, m5, spread=0.35, slippage=0.08, swap_per_day_usd=0.0, equi
     weights = dict(strategy.DEFAULT_WEIGHTS)
     split = int(len(m5) * 0.6)  # walk-forward: first 60% train, last 40% test
     results = {"train": [], "test": []}
+    reasons = {}
     m15_all, h1_all = _agg(m5, 3), _agg(m5, 12)
     h4_all, d1_all = _agg(m5, 48), _agg(m5, 288)
     from datetime import datetime, timezone
@@ -52,6 +53,9 @@ def run_backtest(cfg, m5, spread=0.35, slippage=0.08, swap_per_day_usd=0.0, equi
         blocked, _ = kill.blocked(m5[i].ts)
         if blocked or broker.positions: continue
         sig, _reason = strategy.evaluate(cfg, candles, spread, now_utc=now, weights=weights)
+        phase = "train" if i < split else "test"
+        key = f"{phase}:{'signal' if sig else _reason}"
+        reasons[key] = reasons.get(key, 0) + 1
         if not sig: continue
         size = risk.position_size(broker.equity, cfg.risk_per_trade_pct, sig.sl_distance,
                                   min_size=cfg.min_entry_size, max_size=cfg.max_entry_size)
@@ -61,6 +65,7 @@ def run_backtest(cfg, m5, spread=0.35, slippage=0.08, swap_per_day_usd=0.0, equi
     swap_cost = swap_per_day_usd * max(1, len(m5) // 288)
     from .reports import summarize
     return {"train": summarize(results["train"]), "test": summarize(results["test"]),
+            "diagnostics": dict(sorted(reasons.items(), key=lambda kv: -kv[1])[:12]),
             "final_equity": round(broker.equity - swap_cost, 2),
             "assumptions": {"spread": spread, "slippage": slippage, "swap_total": swap_cost},
             "warning": "Modelled costs only; live spread/news gaps can be worse. No profit guarantee."}

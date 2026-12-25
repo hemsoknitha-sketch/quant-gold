@@ -47,7 +47,17 @@ class PaperBroker:
                      sig.sl, sig.tp, 0.0, time.time())
         self.positions.append(p); return p
     def update(self, price):
-        """Mark to market; close on SL/TP (gap through = fill at price, worse)."""
+        """Mark to market; trailing parity with live: BE+ at 1R, then trail SL
+        behind price by 0.7R; close on SL/TP (gap through = fill at price)."""
+        for p in self.positions:
+            r_dist = abs(p.entry - p.sl) if p.sl else 0
+            if r_dist:
+                move = (price - p.entry) if p.direction == "BUY" else (p.entry - price)
+                if move >= r_dist:  # >=1R: lock breakeven+ and trail
+                    if p.direction == "BUY":
+                        p.sl = max(p.sl, p.entry + 0.05 * r_dist, price - 0.7 * r_dist)
+                    else:
+                        p.sl = min(p.sl, p.entry - 0.05 * r_dist, price + 0.7 * r_dist)
         still = []
         for p in self.positions:
             move = (price - p.entry) if p.direction == "BUY" else (p.entry - price)
