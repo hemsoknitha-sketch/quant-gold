@@ -12,9 +12,13 @@ class TelegramBot:
     def enabled(self): return bool(self.token)
     def _api(self, method, params):
         url = f"https://api.telegram.org/bot{self.token}/{method}"
-        data = urllib.parse.urlencode(params).encode()
-        with urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=20) as r:
-            return json.loads(r.read().decode())
+        data = json.dumps(params).encode()
+        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            resp = json.loads(r.read().decode())
+        if not resp.get("ok"):
+            raise RuntimeError(f"{method}: {resp.get('description')}")
+        return resp
     def reset_menu(self):
         """Clear stale cached commands/menu, register fresh command list."""
         if not self.enabled: return
@@ -28,11 +32,12 @@ class TelegramBot:
             {"command": "mode", "description": "Trading mode"},
         ]
         try:
-            self._api("deleteWebhook", {"drop_pending_updates": "true"})
+            self._api("deleteWebhook", {"drop_pending_updates": True})
             self._api("deleteMyCommands", {})
-            self._api("setMyCommands", {"commands": json.dumps(commands)})
-            self._api("setChatMenuButton", {"menu_button": json.dumps({"type": "commands"})})
-            print("[telegram] menu/commands reset OK")
+            self._api("setMyCommands", {"commands": commands})
+            self._api("setChatMenuButton", {"menu_button": {"type": "commands"}})
+            got = self._api("getMyCommands", {}).get("result", [])
+            print(f"[telegram] menu/commands reset OK: {[c['command'] for c in got]}")
         except Exception as e:
             print(f"[telegram] menu reset failed: {e}")
     def send(self, text):
