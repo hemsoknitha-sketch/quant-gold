@@ -255,7 +255,7 @@ def _close_all(client):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="quant-gold")
-    ap.add_argument("--mode", choices=["paper", "demo", "live", "backtest", "report", "check"],
+    ap.add_argument("--mode", choices=["paper", "demo", "live", "backtest", "fetch-backtest", "report", "check"],
                     default="paper")
     ap.add_argument("--csv", help="M5 CSV for backtest (ts,open,high,low,close)")
     ap.add_argument("--days", type=int, default=1)
@@ -269,6 +269,24 @@ def main(argv=None):
                           "rss_mb": rss_mb()}, indent=2)); return 0
     if args.mode == "report":
         print(reports.report_text(Storage(cfg.db_path), days=args.days)); return 0
+    if args.mode == "fetch-backtest":
+        # Real-data backtest: fetch GOLD M5 candles from Capital (demo), save CSV,
+        # run walk-forward backtest with real spread + slippage at demo equity.
+        from .backtest import run_backtest
+        from .capital_client import CapitalClient
+        client = CapitalClient(cfg.env); client.login()
+        m5 = client.candles(cfg.epic, "M5", max_n=1000)
+        m5 = [c for c in m5 if c.close > 0]
+        print(f"fetched {len(m5)} real M5 candles, last close {m5[-1].close if m5 else '-'}")
+        with open("gold_m5_real.csv", "w") as fh:
+            fh.write("ts,open,high,low,close\n")
+            for c in m5: fh.write(f"{c.ts},{c.open},{c.high},{c.low},{c.close}\n")
+        cfg.sessions_utc = [[0, 24]]
+        equity, _ = client.equity()
+        result = run_backtest(cfg, m5, spread=0.50, slippage=0.10, equity=equity)
+        print(json.dumps(result, indent=2, default=str))
+        print("NOTE: real candles, modelled costs. Past != future; demo forward still required.")
+        return 0
     if args.mode == "backtest":
         from .backtest import run_backtest, load_csv
         from .paper import synthetic_candles
