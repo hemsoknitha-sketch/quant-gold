@@ -13,8 +13,17 @@ DEFAULT_WEIGHTS = {"htf_bias": 1.2, "sweep": 1.0, "bos": 0.8, "choch": 0.7,
                    "fvg": 0.7, "poi": 0.7, "displacement": 0.6, "session": 0.4,
                    "spread_ok": 0.4, "atr_regime": 0.3, "m15_aligned": 0.6, "report_confluence": 0.4}
 
+_bias_cache = {}
 def tf_bias(candles):
     if len(candles) < 30: return "neutral"
+    key = (len(candles), candles[-1].ts, candles[-1].close)
+    if key in _bias_cache: return _bias_cache[key]
+    result = _tf_bias_uncached(candles)
+    if len(_bias_cache) > 50000: _bias_cache.clear()
+    _bias_cache[key] = result
+    return result
+
+def _tf_bias_uncached(candles):
     closes = [c.close for c in candles]
     fast, slow = ema(closes, 20)[-1], ema(closes, 50)[-1] if len(closes) >= 50 else ema(closes, 20)[0]
     st = smc.structure(candles)["trend"]
@@ -102,13 +111,24 @@ def evaluate(cfg, candles: dict, spread: float, now_utc=None, weights=None,
     if not features["session"]: return None, "outside session window"
     score = score_features(features, weights)
     if score < cfg.min_score: return None, f"score {score:.2f} < {cfg.min_score}"
-    sl = smc.sl_beyond_cluster(direction, price, m5, cfg.sl_buffer_atr)
-    sl_dist = abs(price - sl)
+    # Limit entry at POI/FVG retrace, never market-chase the trigger candle close.
+    entry = price
+    zone = None
+    for g in gaps:
+        if g["bottom"] - a5 <= price <= g["top"] + a5: zone = g; break
+    if zone is None and ob and ob["type"] == want: zone = ob
+    if zone is not None:
+        mid = (zone["bottom"] + zone["top"]) / 2
+        # only accept retrace entry on the favourable side of current price
+        if (direction == "BUY" and mid < price) or (direction == "SELL" and mid > price):
+            entry = mid
+    sl = smc.sl_beyond_cluster(direction, entry, m5, cfg.sl_buffer_atr)
+    sl_dist = abs(entry - sl)
     if sl_dist < 0.5 * a5:  # too tight = inside noise; widen to 0.5 ATR min
-        sl = price - 0.5 * a5 if direction == "BUY" else price + 0.5 * a5
-        sl_dist = abs(price - sl)
+        sl = entry - 0.5 * a5 if direction == "BUY" else entry + 0.5 * a5
+        sl_dist = abs(entry - sl)
     tp = price + cfg.tp_rr * sl_dist if direction == "BUY" else price - cfg.tp_rr * sl_dist
-    sig = Signal(direction, round(price, 2), round(sl, 2), round(tp, 2), round(score, 4),
+    sig = Signal(direction, round(entry, 2), round(sl, 2), round(tp, 2), round(score, 4),
                  features, [k for k, v in features.items() if v], biases)
     if sig.rr < cfg.min_rr: return None, f"RR {sig.rr:.2f} < {cfg.min_rr}"
     return sig, "ok"

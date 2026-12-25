@@ -31,6 +31,7 @@ def run_backtest(cfg, m5, spread=0.35, slippage=0.08, swap_per_day_usd=0.0, equi
     split = int(len(m5) * 0.6)  # walk-forward: first 60% train, last 40% test
     results = {"train": [], "test": []}
     reasons = {}
+    pending = None  # (signal, size, expiry_index)
     m15_all, h1_all = _agg(m5, 3), _agg(m5, 12)
     h4_all, d1_all = _agg(m5, 48), _agg(m5, 288)
     from datetime import datetime, timezone
@@ -51,7 +52,14 @@ def run_backtest(cfg, m5, spread=0.35, slippage=0.08, swap_per_day_usd=0.0, equi
             if phase == "train":  # online weight learning only on train fold
                 pass
         blocked, _ = kill.blocked(m5[i].ts)
-        if blocked or broker.positions: continue
+        if pending and not broker.positions:
+            sig_p, size_p, exp_i = pending
+            touched = m5[i].low <= sig_p.entry if sig_p.direction == "BUY" else m5[i].high >= sig_p.entry
+            if touched:
+                broker.open(sig_p, size_p, sig_p.entry); pending = None
+            elif i > exp_i:
+                pending = None
+        if blocked or broker.positions or pending: continue
         sig, _reason = strategy.evaluate(cfg, candles, spread, now_utc=now, weights=weights)
         phase = "train" if i < split else "test"
         key = f"{phase}:{'signal' if sig else _reason}"
@@ -60,7 +68,7 @@ def run_backtest(cfg, m5, spread=0.35, slippage=0.08, swap_per_day_usd=0.0, equi
         size = risk.position_size(broker.equity, cfg.risk_per_trade_pct, sig.sl_distance,
                                   min_size=cfg.min_entry_size, max_size=cfg.max_entry_size)
         if size <= 0: continue
-        broker.open(sig, size, price)
+        pending = (sig, size, i + 36)  # limit retrace entry, 3h expiry
     # swap cost approximation
     swap_cost = swap_per_day_usd * max(1, len(m5) // 288)
     from .reports import summarize
