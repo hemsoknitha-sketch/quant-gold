@@ -17,6 +17,8 @@ class Executor:
         self.paused = False
         self.kill = None
         self._fired_keys: dict[str, float] = {}  # key -> ts, blocks re-arm of same signal
+        self._initial_sl: dict[str, float] = {}  # deal_id -> initial SL distance (honest R)
+        self._partial_done: set = set()
         self._leader_lock()
 
     @staticmethod
@@ -188,6 +190,10 @@ class Executor:
         """Partial TP1 at 1R, breakeven, ATR trailing, time-stop. Returns actions."""
         actions = []; a = atr(m5_candles)
         for p in positions:
+            if p.deal_id not in self._initial_sl and p.sl:
+                self._initial_sl[p.deal_id] = abs(p.entry - p.sl)
+            if self._initial_sl.get(p.deal_id):
+                p.initial_sl_distance = self._initial_sl[p.deal_id]
             r = p.r_multiple(price); age_min = (time.time() - p.opened_ts) / 60 if p.opened_ts else 0
             if age_min > self.cfg.time_stop_minutes and r < 0.3:
                 actions.append(("close", p.deal_id, "time-stop")); continue
@@ -197,8 +203,8 @@ class Executor:
                 if self.paper is not None: p.sl = round(new_sl, 2)
                 elif self.client: self.client.update_position(p.deal_id, sl=round(new_sl, 2))
                 self.notify(f"🛡️ Trailing SL {p.deal_id} -> {new_sl:.2f} (R={r:.2f})")
-            if r >= self.cfg.partial_tp_r and not getattr(p, "_partial_done", False):
-                p._partial_done = True
+            if r >= self.cfg.partial_tp_r and p.deal_id not in self._partial_done:
+                self._partial_done.add(p.deal_id)
                 # Capital partial close support varies: defensively move SL to BE+
                 # and log; if broker rejects partial, full position rides trailing SL.
                 actions.append(("partial_tp1", p.deal_id, self.cfg.partial_fraction))

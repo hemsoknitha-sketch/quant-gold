@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from .config import Config
 from .storage import Storage
 from . import strategy, risk, reports
+from .models import Position
 
 def rss_mb():
     if resource is None: return None
@@ -85,6 +86,7 @@ def run_live_like(cfg, mode):
     last_ping = 0.0
     candle_cache = {}
     sentiment_cache = [0.0, None]
+    last_manage = [0.0]
     # WebSocket tick thread: RAM pending triggers fire on the tick itself,
     # not on the 1-2s REST loop. Falls back to REST polling inside stream_quotes.
     import threading as _th
@@ -227,6 +229,23 @@ def run_live_like(cfg, mode):
                 ex.check_triggers(bid, offer)
             blocked, why = ex.kill.blocked(time.time())
             positions_raw = client.positions()
+            # v1.5.3: live TP-ladder management (BE at 1R, lock 50% at 2R,
+            # ATR trailing) — previously manage_positions ran in paper only,
+            # so live trades had only the fixed server SL/TP.
+            if positions_raw and bid and offer and time.time() - last_manage[0] > 30:
+                last_manage[0] = time.time()
+                live_pos = []
+                for raw in positions_raw:
+                    pos = raw.get("position", raw)
+                    live_pos.append(Position(
+                        deal_id=pos.get("dealId"), direction=pos.get("direction"),
+                        size=float(pos.get("size", 0)), entry=float(pos.get("level", 0)),
+                        sl=pos.get("stopLevel"), tp=pos.get("profitLevel"),
+                        profit=float(pos.get("upl", 0) or 0)))
+                try:
+                    ex.manage_positions(live_pos, (bid + offer) / 2, candles["M5"])
+                except Exception as e:
+                    print(f"[manage] live position management error: {e}")
             if not blocked and not ex.paused and len(positions_raw) < cfg.max_positions:
                 if getattr(cfg, "engine", "m15") == "m15":
                     if "M15FULL" not in candle_cache or time.time() - candle_cache["M15FULL"][0] > 60:
