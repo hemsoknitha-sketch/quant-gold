@@ -31,6 +31,9 @@ class Storage:
              json.dumps(sig.features), time.time(), expires_ts)); self.db.commit()
     def armed_pending(self):
         return [dict(r) for r in self.db.execute("SELECT * FROM pending WHERE status='armed'")]
+    def pending_status(self, key):
+        row = self.db.execute("SELECT status FROM pending WHERE idempotency_key=?", (key,)).fetchone()
+        return row["status"] if row else None
     def set_pending_status(self, key, status):
         self.db.execute("UPDATE pending SET status=? WHERE idempotency_key=?", (status, key)); self.db.commit()
     def record_trade(self, t: dict):

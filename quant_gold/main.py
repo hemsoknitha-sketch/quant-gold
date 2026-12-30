@@ -243,7 +243,19 @@ def run_live_like(cfg, mode):
                     size = risk.position_size(equity, cfg.risk_per_trade_pct,
                                               sig.sl_distance, min_size=max(info["min_size"], cfg.min_entry_size),
                                               max_size=cfg.max_entry_size)
-                    if size > 0:
+                    # total open-risk cap (v1.5.2): sum |level-stop|*size of open
+                    # positions + new risk must stay within max_total_risk_pct.
+                    open_risk = 0.0
+                    for raw in positions_raw:
+                        pos = raw.get("position", raw)
+                        lvl, stop = pos.get("level"), pos.get("stopLevel")
+                        if lvl and stop:
+                            open_risk += abs(float(lvl) - float(stop)) * float(pos.get("size", 0))
+                    new_risk = size * sig.sl_distance
+                    if size > 0 and open_risk + new_risk > equity * cfg.max_total_risk_pct / 100:
+                        print(f"[risk] skipped: total open risk ${open_risk:.2f}+${new_risk:.2f} "
+                              f"> cap {cfg.max_total_risk_pct}% of ${equity:.2f}")
+                    elif size > 0:
                         ex.arm(sig, size)
                     else:
                         print(f"[risk] skipped: {cfg.min_entry_size}oz floor would exceed risk cap (SL {sig.sl_distance:.2f} too wide)")

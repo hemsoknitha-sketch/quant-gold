@@ -1,3 +1,0 @@
-# Everything else is Python stdlib (urllib, sqlite3). websockets only for streaming;
-# without it the bot falls back to REST polling.
-websockets==13.1

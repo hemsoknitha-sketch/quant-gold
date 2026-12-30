@@ -226,3 +226,27 @@ class TestBackupCrypto(unittest.TestCase):
             out = os.path.join(d, "y.db")
             decrypt(enc, out, "test-passphrase-123")
             self.assertEqual(open(out, "rb").read(), open(src, "rb").read())
+
+class TestNoDuplicateFill(unittest.TestCase):
+    def test_same_signal_cannot_refire(self):
+        # Regression v1.5.2: Dec 29/30 same M15 signal filled 5 copies in ~20s.
+        import tempfile, os
+        from quant_gold.config import Config
+        from quant_gold.storage import Storage
+        from quant_gold.executor import Executor
+        from quant_gold.models import Signal
+        from quant_gold.paper import PaperBroker
+        cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as d:
+            os.chdir(d)
+            cfg = Config(); cfg.executor_role = "executor"
+            ex = Executor(cfg, Storage(os.path.join(d, "t.db")), paper=PaperBroker())
+            sig = Signal("SELL", 3559.81, 3566.06, 3547.31, 0.85)
+            ex.arm(sig, 1.0)
+            fired = ex.check_triggers(3559.50, 3560.00)  # entry crossed
+            self.assertEqual(len(fired), 1)
+            # main loop re-evaluates same signal seconds later: must be blocked
+            _, status = ex.arm(sig, 1.0)
+            self.assertIn("duplicate blocked", status)
+            self.assertEqual(ex.check_triggers(3559.50, 3560.00), [])
+        os.chdir(cwd)

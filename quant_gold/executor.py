@@ -16,6 +16,7 @@ class Executor:
         self._lock = threading.RLock()
         self.paused = False
         self.kill = None
+        self._fired_keys: dict[str, float] = {}  # key -> ts, blocks re-arm of same signal
         self._leader_lock()
 
     @staticmethod
@@ -68,6 +69,15 @@ class Executor:
     def _arm_locked(self, sig, size, ttl_seconds=1800):
         key = self.idempotency_key(sig)
         if key in self.ram_pending: return key, "already armed (idempotent)"
+        # CRITICAL (v1.5.2): after a fill the pending entry is deleted, so the
+        # main loop re-armed the SAME M15 signal every ~5s and filled 5 copies.
+        # A fired key stays blocked for the rest of its 15-min bucket + cooldown.
+        if time.time() - self._fired_keys.get(key, 0) < 1800:
+            return key, "already fired (cooldown, duplicate blocked)"
+        row = self.storage.pending_status(key)
+        if row in ("fired", "superseded_by_position"):
+            self._fired_keys[key] = time.time()
+            return key, "already fired in DB (duplicate blocked)"
         entry = {"key": key, "signal": sig, "size": size, "expires": time.time() + ttl_seconds}
         self.ram_pending[key] = entry                      # RAM = fastest trigger check
         self.storage.save_pending(key, sig, size, entry["expires"])  # persisted for restart
@@ -98,11 +108,13 @@ class Executor:
                 if e.get("wo_id"):
                     # broker-side order should have filled; verify, never double-fire
                     del self.ram_pending[key]; self.storage.set_pending_status(key, "fired")
+                    self._fired_keys[key] = time.time()
                     self.notify(f"✅ Hybrid WO filled {sig.direction} {e['size']} @ {sig.entry} "
                                 f"SL {sig.sl} TP {sig.tp} (broker-side trigger)")
                     fired.append({"hybrid_wo": e["wo_id"]})
                 else:
                     del self.ram_pending[key]; self.storage.set_pending_status(key, "fired")
+                    self._fired_keys[key] = time.time()
                     fired.append(self._place(sig, e["size"], price))
                 continue
             chase_limit = sig.entry + 0.3 * sig.sl_distance if sig.direction == "BUY" \
@@ -111,6 +123,7 @@ class Executor:
             if in_zone and dist <= 0.3 * sig.sl_distance and not e.get("wo_id"):
                 # price already in favourable zone but above entry: take it now
                 del self.ram_pending[key]; self.storage.set_pending_status(key, "fired")
+                self._fired_keys[key] = time.time()
                 fired.append(self._place(sig, e["size"], price)); continue
             if (self.client is not None and self.paper is None
                     and getattr(self.cfg, "hybrid_working_orders", True)):
@@ -149,13 +162,26 @@ class Executor:
         existing = self.client.positions()
         for raw in existing:
             pos = raw.get("position", raw)
-            if pos.get("epic") == self.cfg.epic and pos.get("direction") == sig.direction \
-               and abs(float(pos.get("level", 0)) - sig.entry) < 0.5:
+            epic = pos.get("epic") or raw.get("market", {}).get("epic")
+            if epic == self.cfg.epic and pos.get("direction") == sig.direction \
+               and abs(float(pos.get("level", 0)) - sig.entry) < 2.0:
                 self.notify("⚠️ Duplicate prevented: matching position already open")
                 return None
         confirm = self.client.open_position(self.cfg.epic, sig.direction, size, sig.sl, sig.tp)
         self.notify(f"✅ Filled {sig.direction} {size} SL {sig.sl} TP {sig.tp} confirm={confirm}")
         self.storage.event("fill", str(confirm)[:500])
+        try:
+            deal_id = None; level = price
+            if isinstance(confirm, dict):
+                deal_id = (confirm.get("affectedDeals") or [{}])[0].get("dealId") or confirm.get("dealId")
+                level = float(confirm.get("level") or price)
+            self.storage.record_trade({
+                "deal_id": deal_id, "direction": sig.direction, "size": size,
+                "entry": level, "sl": sig.sl, "tp": sig.tp,
+                "opened_ts": time.time(), "session": "demo",
+                "setup": ",".join(sig.reasons), "features": sig.features})
+        except Exception as ex:
+            print(f"[storage] record_trade failed: {ex}")
         return confirm
 
     def manage_positions(self, positions: list[Position], price, m5_candles):
