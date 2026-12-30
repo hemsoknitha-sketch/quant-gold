@@ -1,0 +1,244 @@
+{
+ "note": "Historical Capital.com Daily Market Report GOLD levels for case-study/backtest features only. Bot must reject for trading when older than 24h (staleness guard).",
+ "reports": [
+  {
+   "date": "2026-10-22",
+   "daily_overview": "Bear Average",
+   "weekly_overview": "Cautious Consolidation",
+   "starting_point_daily": 4125.23,
+   "starting_point_weekly": 4165.21,
+   "daily": {
+    "r2": 4216.77,
+    "r2_sl": 4239.65,
+    "r1": 4171.0,
+    "r1_sl": 4193.88,
+    "s1": 4079.46,
+    "s1_sl": 4056.58,
+    "s2": 4033.69,
+    "s2_sl": 4010.81
+   },
+   "weekly": {
+    "r2": 4435.1,
+    "r2_sl": 4502.57,
+    "r1": 4300.15,
+    "r1_sl": 4367.63,
+    "s1": 4030.27,
+    "s1_sl": 3962.79,
+    "s2": 3895.32,
+    "s2_sl": 3827.85
+   },
+   "indicators": {
+    "ma_short": "Bearish",
+    "ma_long": "Bearish",
+    "dmi": "Neutral",
+    "adx": "Trending",
+    "rsi": "Neutral",
+    "bollinger": "Neutral"
+   },
+   "client_long_pct": 79,
+   "client_long_prev_pct": 83,
+   "institutional_long_pct": 87,
+   "institutional_long_prev_pct": 87,
+   "retail_lose_pct": 79.75
+  },
+  {
+   "date": "2026-10-23",
+   "daily_overview": "Bear Average",
+   "weekly_overview": "Cautious Consolidation",
+   "starting_point_daily": 4023.61,
+   "starting_point_weekly": 4165.21,
+   "daily": {
+    "r2": 4114.43,
+    "r2_sl": 4137.14,
+    "r1": 4069.02,
+    "r1_sl": 4091.73,
+    "s1": 3978.2,
+    "s1_sl": 3955.49,
+    "s2": 3932.79,
+    "s2_sl": 3910.08
+   },
+   "weekly": {
+    "r2": 4435.1,
+    "r2_sl": 4502.57,
+    "r1": 4300.15,
+    "r1_sl": 4367.63,
+    "s1": 4030.27,
+    "s1_sl": 3962.79,
+    "s2": 3895.32,
+    "s2_sl": 3827.85
+   },
+   "indicators": {
+    "ma_short": "Bearish",
+    "ma_long": "Bearish",
+    "dmi": "Negative",
+    "adx": "Trending",
+    "rsi": "Neutral",
+    "bollinger": "Lower Extreme"
+   },
+   "client_long_pct": 84,
+   "client_long_prev_pct": 79,
+   "institutional_long_pct": 87,
+   "institutional_long_prev_pct": 87,
+   "retail_lose_pct": 79.75
+  },
+  {
+   "client_long_pct": 83,
+   "client_long_prev_pct": 84,
+   "daily": {
+    "r1": 4039.83,
+    "r1_sl": 4062.11,
+    "r2": 4084.39,
+    "r2_sl": 4106.67,
+    "s1": 3950.71,
+    "s1_sl": 3928.43,
+    "s2": 3906.15,
+    "s2_sl": 3883.87
+   },
+   "daily_overview": "Bear Average",
+   "date": "2026-10-26",
+   "indicators": {
+    "adx": "Trending",
+    "bollinger": "Lower Extreme",
+    "dmi": "Negative",
+    "ma_long": "Bearish",
+    "ma_short": "Bearish",
+    "rsi": "Neutral"
+   },
+   "institutional_long_pct": 86,
+   "institutional_long_prev_pct": 87,
+   "retail_lose_pct": 79.75,
+   "starting_point": 3995.27,
+   "weekly": {
+    "r1": 4124.5,
+    "r1_sl": 4189.12,
+    "r2": 4253.74,
+    "r2_sl": 4318.35,
+    "s1": 3866.04,
+    "s1_sl": 3801.42,
+    "s2": 3736.8,
+    "s2_sl": 3672.19
+   },
+   "weekly_overview": "Cautious Consolidation"
+  },
+  {
+   "client_long_pct": 80,
+   "client_long_prev_pct": 70,
+   "daily": {
+    "r1": 4084.28,
+    "r1_sl": 4107.03,
+    "r2": 4129.78,
+    "r2_sl": 4152.53,
+    "s1": 3993.28,
+    "s1_sl": 3970.53,
+    "s2": 3947.78,
+    "s2_sl": 3925.03
+   },
+   "daily_overview": "Consolidation - Volatile",
+   "date": "2026-11-11",
+   "indicators": {
+    "adx": "Trending",
+    "bollinger": "Neutral",
+    "dmi": "Neutral",
+    "ma_long": "Bearish",
+    "ma_short": "Neutral",
+    "rsi": "Neutral"
+   },
+   "institutional_long_pct": 84,
+   "institutional_long_prev_pct": 86,
+   "retail_lose_pct": 80.96,
+   "starting_point_daily": 4038.78,
+   "starting_point_weekly": 4069.98,
+   "weekly": {
+    "r1": 4196.08,
+    "r1_sl": 4259.13,
+    "r2": 4322.18,
+    "r2_sl": 4385.23,
+    "s1": 3943.88,
+    "s1_sl": 3880.83,
+    "s2": 3817.78,
+    "s2_sl": 3754.73
+   },
+   "weekly_overview": "Bear Average"
+  },
+  {
+   "date": "2026-12-08",
+   "daily_overview": "Bear Average",
+   "weekly_overview": "Bear Average",
+   "starting_point_daily": 3777.6,
+   "starting_point_weekly": 3794.18,
+   "daily": {
+    "r2": 3902.16,
+    "r2_sl": 3933.3,
+    "r1": 3839.88,
+    "r1_sl": 3871.02,
+    "s1": 3715.32,
+    "s1_sl": 3684.18,
+    "s2": 3653.04,
+    "s2_sl": 3621.9
+   },
+   "weekly": {
+    "r2": 4057.31,
+    "r2_sl": 4123.09,
+    "r1": 3925.74,
+    "r1_sl": 3991.53,
+    "s1": 3662.62,
+    "s1_sl": 3596.83,
+    "s2": 3531.05,
+    "s2_sl": 3465.27
+   },
+   "indicators": {
+    "ma_short": "Bullish",
+    "ma_long": "Bearish",
+    "dmi": "Neutral",
+    "adx": "Trending",
+    "rsi": "Neutral",
+    "bollinger": "Neutral"
+   },
+   "client_long_pct": 68,
+   "client_long_prev_pct": 68,
+   "institutional_long_pct": 79,
+   "institutional_long_prev_pct": 82,
+   "retail_lose_pct": 80.96
+  },
+  {
+   "date": "2026-12-24",
+   "daily_overview": "Bear Average",
+   "weekly_overview": "Bear Average",
+   "starting_point_daily": 3616.82,
+   "starting_point_weekly": 3656.81,
+   "daily": {
+    "r2": 3738.22,
+    "r2_sl": 3768.57,
+    "r1": 3677.52,
+    "r1_sl": 3707.87,
+    "s1": 3556.12,
+    "s1_sl": 3525.77,
+    "s2": 3495.42,
+    "s2_sl": 3465.07
+   },
+   "weekly": {
+    "r2": 3917.92,
+    "r2_sl": 3983.2,
+    "r1": 3787.37,
+    "r1_sl": 3852.64,
+    "s1": 3526.25,
+    "s1_sl": 3460.98,
+    "s2": 3395.7,
+    "s2_sl": 3330.42
+   },
+   "indicators": {
+    "ma_short": "Bearish",
+    "ma_long": "Bearish",
+    "dmi": "Negative",
+    "adx": "Trending",
+    "rsi": "Neutral",
+    "bollinger": "Neutral"
+   },
+   "client_long_pct": 71,
+   "client_long_prev_pct": 74,
+   "institutional_long_pct": 82,
+   "institutional_long_prev_pct": 82,
+   "retail_lose_pct": 80.96
+  }
+ ]
+}
